@@ -178,3 +178,126 @@ def test_une_jonction_complete_reste_controlee_par_realm():
     script = _firstboot_poste(join_domain=True, domain="humans.local",
                               domain_join_user="j", domain_join_password="p")
     assert 'grep -q "humans.local"' in script and "NON TENTEE" not in script
+
+
+# ── Durcissement d'un poste (ClamAV + pare-feu, consigne du 25/11) ───────────
+
+def test_un_poste_n_installe_pas_de_serveur_ssh():
+    """Pare-feu fermé en entrée : un serveur SSH y serait injoignable."""
+    assert _user_data("workstation")["ssh"] == {"install-server": False}
+
+
+def test_un_serveur_garde_son_ssh():
+    assert _user_data("server")["ssh"]["install-server"] is True
+
+
+def _firstboot_durci(**profil) -> str:
+    ctx = {"os": "ubuntu", "default_user": "osiris", "join_domain": False,
+           "machine_type": "workstation", "app_ids": "", "tv_suffix": "",
+           "vm_data_disk_gb": 0, "set_root_password": True, **profil}
+    return main._firstboot_linux_content(
+        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        linux_apps=[], zabbix=None, osiris_url="http://osiris.test",
+        poste_physique=True)
+
+
+def test_un_poste_recoit_clamav_en_temps_reel_et_le_scan_du_vendredi():
+    s = _firstboot_durci()
+    assert "apt-get install -y clamav clamav-daemon clamav-freshclam" in s
+    for chemin in ("/home", "/tmp", "/var/tmp"):
+        assert f"OnAccessIncludePath {chemin}\n" in s
+    assert "OnAccessPrevention yes" in s
+    assert "OnCalendar=Fri *-*-* 12:30" in s and "Persistent=true" in s
+
+
+def test_clamonacc_passe_les_fichiers_a_clamd_avec_fdpass():
+    """Sans --fdpass, clamd (utilisateur clamav) ne peut pas lire les dossiers
+    personnels : chaque fichier serait refusé, jamais analysé."""
+    s = _firstboot_durci()
+    assert "ExecStart=\\nExecStart=/usr/sbin/clamonacc -F --fdpass" in s
+
+
+def test_la_configuration_clamav_survit_a_une_mise_a_jour_du_paquet():
+    """Le postinst ne garde qu'UN chemin par option : on réapplique avant chaque démarrage."""
+    assert "ExecStartPre=/usr/local/sbin/osiris-clamav-config" in _firstboot_durci()
+
+
+def test_le_script_ne_contient_pas_le_fichier_de_test_eicar_en_un_morceau():
+    """Sinon l'analyse du vendredi prendrait le script de premier démarrage pour une menace."""
+    assert "$EICAR-STANDARD" not in _firstboot_durci()
+
+
+def test_un_poste_bloque_toutes_les_entrees_ping_compris():
+    s = _firstboot_durci()
+    assert "ufw default deny incoming" in s and "ufw default allow outgoing" in s
+    assert "ufw --force enable" in s
+    assert "echo-request -j) ACCEPT$/\\1 DROP/" in s
+
+
+def test_les_regles_icmp_de_ufw_sont_bien_retournees():
+    """On applique le sed du modèle aux vraies lignes de ufw (v4 et v6)."""
+    import re
+    s = _firstboot_durci()
+    sed = re.search(r"-e '(s/\^\(-A ufw6\?-before-input -p icmp.*?)' \\", s).group(1)
+    regles = ("-A ufw-before-input -p icmp --icmp-type echo-request -j ACCEPT\n"
+              "-A ufw6-before-input -p icmpv6 --icmpv6-type echo-request -j ACCEPT\n"
+              "-A ufw-before-output -p icmp --icmp-type echo-request -j ACCEPT\n")
+    sortie = subprocess.run(["sed", "-E", sed], input=regles, capture_output=True,
+                            text=True, check=True).stdout.splitlines()
+    assert sortie[0].endswith("-j DROP") and sortie[1].endswith("-j DROP")
+    assert sortie[2].endswith("-j ACCEPT"), "le ping SORTANT reste permis"
+
+
+def test_antivirus_et_pare_feu_sont_prouves_dans_le_rapport():
+    s = _firstboot_durci()
+    for test in ("Antivirus ClamAV", "Antivirus temps reel",
+                 "Analyse antivirus hebdomadaire", "Pare-feu", "Ping entrant bloque"):
+        assert f'_add_test "{test}" true' in s
+    assert "LC_ALL=C ufw status verbose" in s
+
+
+def test_un_firstboot_sans_poste_physique_ne_touche_ni_antivirus_ni_pare_feu():
+    s = _firstboot_poste()
+    assert "clamav" not in s.lower() and "ufw" not in s
+
+
+def _machine_ubuntu(session, *, hypervisor_id=None):
+    from models import Machine
+    p = Profile(name="poste", os="ubuntu", machine_type="workstation", join_domain=False)
+    session.add(p); session.commit(); session.refresh(p)
+    m = Machine(mac="525400000077", hostname="HCKLTEST77", client="test",
+                os="ubuntu", profile_id=p.id, hypervisor_id=hypervisor_id)
+    session.add(m); session.commit()
+    return m.mac
+
+
+def test_le_pc_physique_recoit_le_durcissement(client, monkeypatch):
+    from models import engine
+    from sqlmodel import Session
+    with Session(engine) as s:
+        mac = _machine_ubuntu(s)
+    monkeypatch.setattr(main, "_exiger_fenetre_de_deploiement", lambda *a: None)
+    assert "ufw --force enable" in client.get(f"/firstboot-ubuntu/{mac}").text
+
+
+def test_une_vm_ne_recoit_jamais_le_pare_feu_du_poste(client, monkeypatch):
+    """Sur une VM, fermer les entrées couperait le SSH, seul accès possible."""
+    from models import engine, Hypervisor
+    from sqlmodel import Session
+    with Session(engine) as s:
+        h = Hypervisor(name="h", url="https://h:8006")
+        s.add(h); s.commit(); s.refresh(h)
+        mac = _machine_ubuntu(s, hypervisor_id=h.id)
+    monkeypatch.setattr(main, "_exiger_fenetre_de_deploiement", lambda *a: None)
+    assert "ufw" not in client.get(f"/firstboot-ubuntu/{mac}").text
+
+
+def test_clamd_ne_garde_pas_tmp_pour_ses_fichiers_temporaires():
+    """Vu au banc le 25/11 : clamd dans /tmp ⇒ clamonacc refuse de surveiller /tmp."""
+    s = _firstboot_durci()
+    assert "TemporaryDirectory /var/lib/clamav/tmp" in s
+    assert "install -d -o clamav -g clamav -m 700 /var/lib/clamav/tmp" in s
+
+
+def test_le_temps_reel_est_prouve_dans_chaque_dossier_surveille():
+    assert "for _dossier in /home /tmp /var/tmp; do" in _firstboot_durci()

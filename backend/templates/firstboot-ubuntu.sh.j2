@@ -281,6 +281,154 @@ _log "Post-installation : {{ app.name }}"
 {% endfor %}
 {% endif %}
 
+{% if poste_physique %}
+# ── Antivirus ClamAV (poste de collaborateur) ─────────────────────────────────
+# Demande ISO 27001 (ticket du 23/11, precise par Hugo le 25/11) : ClamAV seul,
+# analyse en temps reel + analyse complete chaque vendredi.
+#
+# Temps reel = clamonacc : le noyau (fanotify) suspend chaque ouverture de
+# fichier le temps que clamd l'analyse. Limite aux dossiers ou ARRIVENT les
+# fichiers venus de l'exterieur (/home, /tmp, /var/tmp) : surveiller tout le
+# disque ralentirait le poste, et le systeme vient des depots signes d'Ubuntu.
+_log "Antivirus ClamAV : installation..."
+_apt_update || _log "AVERTISSEMENT : depots injoignables - on poursuit avec le cache local"
+if _av_apt=$(apt-get install -y clamav clamav-daemon clamav-freshclam 2>&1); then
+    _log "ClamAV installe"
+else
+    _osiris_log "apt clamav : $(printf '%s' "$_av_apt" | tail -3 | tr '\n' ' ')"
+    _log "ECHEC : ClamAV non installe - depots injoignables ?"
+fi
+
+install -d -m 700 /var/lib/osiris/quarantaine
+
+# La configuration est REAPPLIQUEE a chaque demarrage de clamd : une mise a jour
+# du paquet regenere clamd.conf et n'y garde qu'UN chemin par option (lu dans
+# son postinst) - l'analyse temps reel se reduirait alors a /home sans le dire.
+cat > /usr/local/sbin/osiris-clamav-config <<'OSIRIS_AV'
+#!/bin/sh
+# Pose par OSIRIS : options d'analyse de clamd, reappliquees avant chaque demarrage.
+CONF=/etc/clamav/clamd.conf
+[ -f "$CONF" ] || exit 0
+# clamd pose ses fichiers temporaires dans /tmp par defaut, et clamonacc refuse
+# alors de surveiller /tmp (il s'analyserait lui-meme). Vu au banc le 25/11 :
+# « Not watching path '/tmp' », le reste fonctionnait. Dossier propre a clamd.
+install -d -o clamav -g clamav -m 700 /var/lib/clamav/tmp
+sed -i -E '/^(OnAccessIncludePath|OnAccessExcludeUname|OnAccessExcludeRootUID|OnAccessPrevention|OnAccessExtraScanning|ExcludePath|TemporaryDirectory)[[:space:]]/d; /^# OSIRIS/d' "$CONF"
+cat >> "$CONF" <<'CONF'
+TemporaryDirectory /var/lib/clamav/tmp
+# OSIRIS - analyse a l'acces (temps reel) : la ou arrivent les fichiers
+OnAccessIncludePath /home
+OnAccessIncludePath /tmp
+OnAccessIncludePath /var/tmp
+OnAccessExcludeUname clamav
+OnAccessPrevention yes
+OnAccessExtraScanning yes
+# OSIRIS - analyse complete : pseudo-systemes de fichiers et quarantaine exclus
+ExcludePath ^/proc/
+ExcludePath ^/sys/
+ExcludePath ^/dev/
+ExcludePath ^/run/
+ExcludePath ^/var/lib/osiris/quarantaine/
+CONF
+OSIRIS_AV
+chmod 755 /usr/local/sbin/osiris-clamav-config
+
+install -d /etc/systemd/system/clamav-daemon.service.d /etc/systemd/system/clamav-clamonacc.service.d
+printf '[Service]\nExecStartPre=/usr/local/sbin/osiris-clamav-config\n' \
+    > /etc/systemd/system/clamav-daemon.service.d/osiris.conf
+# --fdpass : clamd tourne sous « clamav » et ne peut pas lire les fichiers des
+# utilisateurs ; clamonacc (root) lui passe le fichier deja ouvert. Sans lui,
+# chaque fichier d'un dossier personnel finit en « acces refuse », pas analyse.
+printf '[Service]\nExecStart=\nExecStart=/usr/sbin/clamonacc -F --fdpass --log=/var/log/clamav/clamonacc.log --move=/var/lib/osiris/quarantaine\n' \
+    > /etc/systemd/system/clamav-clamonacc.service.d/osiris.conf
+
+# Analyse complete le vendredi midi et demi. Persistent=true : un portable
+# eteint ce jour-la est analyse a son demarrage suivant, pas la semaine d'apres.
+# Code 1 de clamdscan = menace trouvee : l'unite passe en echec, visible.
+cat > /etc/systemd/system/osiris-clamav-hebdo.service <<'OSIRIS_AV'
+[Unit]
+Description=OSIRIS - analyse antivirus complete hebdomadaire
+Requires=clamav-daemon.service
+After=clamav-daemon.service
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/bin/clamdscan --multiscan --fdpass --infected --move=/var/lib/osiris/quarantaine --log=/var/log/clamav/analyse-hebdo.log /
+OSIRIS_AV
+cat > /etc/systemd/system/osiris-clamav-hebdo.timer <<'OSIRIS_AV'
+[Unit]
+Description=OSIRIS - analyse antivirus chaque vendredi
+
+[Timer]
+OnCalendar=Fri *-*-* 12:30
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+OSIRIS_AV
+systemctl daemon-reload || true
+
+# Premieres signatures, tout de suite : clamd ne demarre PAS sans base
+# (ConditionPathExistsGlob de son unite) et l'ignore en silence. freshclam
+# tourne en service ; on l'arrete le temps d'un telechargement synchrone.
+systemctl stop clamav-freshclam 2>/dev/null || true
+_av_base=false
+for _essai in 1 2 3; do
+    if _fc_out=$(freshclam --quiet 2>&1); then _av_base=true; break; fi
+    sleep 20
+done
+if [ "$_av_base" = true ] || ls /var/lib/clamav/daily.c[vl]d > /dev/null 2>&1; then
+    _log "Signatures ClamAV a jour"
+else
+    _osiris_log "freshclam : $(printf '%s' "$_fc_out" | tail -3 | tr '\n' ' ')"
+    _log "ECHEC : signatures ClamAV non telechargees - l'antivirus ne peut pas demarrer"
+fi
+systemctl enable --now clamav-freshclam 2>/dev/null || true
+systemctl enable clamav-daemon 2>/dev/null || true
+systemctl restart clamav-daemon 2>/dev/null || true
+# Chargement des signatures : 30 s a 2 min selon le poste.
+_av_pret=false
+for _essai in $(seq 1 36); do
+    if clamdscan --ping 1 > /dev/null 2>&1; then _av_pret=true; break; fi
+    sleep 5
+done
+if [ "$_av_pret" = true ]; then
+    systemctl enable --now clamav-clamonacc 2>/dev/null || true
+    systemctl enable --now osiris-clamav-hebdo.timer 2>/dev/null || true
+    _log "ClamAV actif : temps reel sur /home /tmp /var/tmp, analyse complete le vendredi"
+else
+    systemctl enable clamav-clamonacc osiris-clamav-hebdo.timer 2>/dev/null || true
+    _log "ECHEC : clamd ne repond pas - analyse temps reel non demarree"
+fi
+
+# ── Pare-feu du poste : tout sort, rien n'entre, pas meme le ping ─────────────
+# Consigne de Hugo (25/11). Un poste ne rend aucun service : SSH n'y est pas
+# installe, TeamViewer et les mises a jour sont des connexions SORTANTES.
+# ufw autorise par defaut le ping entrant et la decouverte reseau (mDNS, UPnP) :
+# ces regles sont retournees ici, en IPv4 comme en IPv6.
+_log "Pare-feu : sorties autorisees, toutes les entrees bloquees (ping compris)..."
+command -v ufw > /dev/null 2>&1 || apt-get install -y ufw > /dev/null 2>&1 \
+    || _log "ECHEC : ufw absent et non installable"
+if command -v ufw > /dev/null 2>&1; then
+    for _regles in /etc/ufw/before.rules /etc/ufw/before6.rules; do
+        [ -f "$_regles" ] || continue
+        sed -i -E \
+            -e 's/^(-A ufw6?-before-input -p icmp(v6)? --icmp(v6)?-type echo-request -j) ACCEPT$/\1 DROP/' \
+            -e 's/^(-A ufw6?-before-input -p udp -d [^ ]+ --dport (5353|1900) -j ACCEPT)$/# OSIRIS : entree bloquee sur un poste - \1/' \
+            "$_regles" || _log "AVERTISSEMENT : $_regles non modifie"
+    done
+    ufw default deny incoming > /dev/null && ufw default allow outgoing > /dev/null \
+        && ufw default deny routed > /dev/null && ufw --force enable > /dev/null \
+        && _log "Pare-feu actif" \
+        || _log "ECHEC : ufw n'a pas pu etre active"
+    # « enable » recharge les regles par defaut, pas forcement before.rules deja charge
+    ufw reload > /dev/null 2>&1 || true
+fi
+{% endif %}
+
 {% if zabbix %}
 # ── Supervision Zabbix ────────────────────────────────────────────────────────
 # Agent en mode ACTIF : c'est lui qui sort vers le collecteur en TCP 10051.
@@ -1148,6 +1296,94 @@ if systemctl is-active --quiet teamviewerd 2>/dev/null; then
     _add_test "TeamViewer" true "En cours d'execution"
 else
     _add_test "TeamViewer" false "Service inactif ou absent"
+fi
+{% endif %}
+
+{% if poste_physique %}
+# Poste : antivirus et pare-feu PROUVES, pas seulement « service actif ».
+# Un echec ici rend le poste non conforme : le deploiement passe en echec.
+_non_conforme() {
+    _log "ECHEC : poste non conforme - $1"
+    if [ "$_osiris_failed" -eq 0 ]; then
+        curl -s -X POST "$osiris_url/machines/$_osiris_mac/status?status=failed" --max-time 10 > /dev/null || true
+        _osiris_failed=1
+    fi
+}
+
+# Fichier de test EICAR : inoffensif, reconnu par tous les antivirus. Ecrit en
+# deux morceaux pour que CE script, garde sur le disque, ne soit pas lui-meme
+# pris pour une menace par l'analyse du vendredi.
+_eicar() { printf '%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR' '-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > "$1"; }
+
+# 1. clamd et ses signatures : il doit RECONNAITRE le fichier de test. Ecrit
+#    hors des dossiers surveilles, sinon le temps reel le retirerait avant.
+_eicar_fixe=/var/lib/osiris/eicar-controle.txt
+_eicar "$_eicar_fixe"
+# Code de clamdscan : 1 = menace trouvee (le resultat attendu), 0 = rien vu,
+# 2 = clamd injoignable. `|| _av_code=$?` : un code non nul ne doit pas
+# declencher le piege d'erreur du script.
+_av_code=0
+_av_sortie=$(clamdscan --fdpass --no-summary "$_eicar_fixe" 2>&1) || _av_code=$?
+case "$_av_code" in
+    1) _add_test "Antivirus ClamAV" true "fichier de test EICAR detecte" ;;
+    0) _add_test "Antivirus ClamAV" false "le fichier de test EICAR n'est PAS detecte"
+       _non_conforme "antivirus inoperant" ;;
+    *) _add_test "Antivirus ClamAV" false "clamd ne repond pas : $(printf '%s' "$_av_sortie" | tail -1)"
+       _non_conforme "antivirus inoperant" ;;
+esac
+rm -f "$_eicar_fixe"
+
+# 2. Temps reel : un fichier de test pose dans CHAQUE dossier surveille doit
+#    devenir illisible (bloque ou mis en quarantaine). Un seul dossier ne
+#    suffit pas : le 25/11, /home et /var/tmp etaient surveilles, /tmp non.
+#    clamonacc met quelques secondes a poser ses marques apres son demarrage :
+#    on reessaie pendant une minute.
+_tr_ouverts=""
+for _dossier in /home /tmp /var/tmp; do
+    _bloque=false
+    for _essai in $(seq 1 12); do
+        _eicar_tr=$(mktemp "$_dossier/.osiris-eicar-XXXXXX")
+        _eicar "$_eicar_tr"
+        sleep 5
+        if ! cat "$_eicar_tr" > /dev/null 2>&1; then _bloque=true; fi
+        rm -f "$_eicar_tr"
+        [ "$_bloque" = true ] && break
+    done
+    [ "$_bloque" = true ] || _tr_ouverts="$_tr_ouverts $_dossier"
+done
+rm -f /var/lib/osiris/quarantaine/.osiris-eicar-* 2>/dev/null || true
+if [ -z "$_tr_ouverts" ]; then
+    _add_test "Antivirus temps reel" true "fichier de test bloque dans /home, /tmp et /var/tmp"
+else
+    _add_test "Antivirus temps reel" false "fichier de test lisible dans${_tr_ouverts} (clamonacc : $(systemctl is-active clamav-clamonacc 2>/dev/null))"
+    _osiris_log "clamonacc : $(grep -E 'ERROR|watching' /var/log/clamav/clamonacc.log 2>/dev/null | tail -4 | tr '\n' ' ')"
+    _non_conforme "analyse temps reel incomplete"
+fi
+
+# 3. Analyse du vendredi : minuterie active et prochaine date connue.
+if systemctl is-enabled --quiet osiris-clamav-hebdo.timer 2>/dev/null \
+        && systemctl is-active --quiet osiris-clamav-hebdo.timer 2>/dev/null; then
+    _add_test "Analyse antivirus hebdomadaire" true "prochaine : $(systemctl list-timers osiris-clamav-hebdo.timer --no-legend 2>/dev/null | awk '{print $1, $2, $3}')"
+else
+    _add_test "Analyse antivirus hebdomadaire" false "minuterie inactive"
+    _non_conforme "analyse hebdomadaire absente"
+fi
+
+# 4. Pare-feu : lu dans les regles CHARGEES, pas dans les fichiers.
+# LC_ALL=C : ufw est traduit, et un poste en francais repond « État : actif ».
+_ufw=$(LC_ALL=C ufw status verbose 2>/dev/null) || true
+if printf '%s' "$_ufw" | grep -q '^Status: active' \
+        && printf '%s' "$_ufw" | grep -q 'deny (incoming), allow (outgoing)'; then
+    _add_test "Pare-feu" true "entrees bloquees, sorties autorisees"
+else
+    _add_test "Pare-feu" false "$(printf '%s' "$_ufw" | grep -E '^(Status|Default)' | tr '\n' ' ')"
+    _non_conforme "pare-feu inactif ou ouvert en entree"
+fi
+if iptables -S ufw-before-input 2>/dev/null | grep -qE -- '--icmp-type 8 -j DROP'; then
+    _add_test "Ping entrant bloque" true
+else
+    _add_test "Ping entrant bloque" false "la regle de blocage du ping n'est pas chargee"
+    _non_conforme "ping entrant accepte"
 fi
 {% endif %}
 

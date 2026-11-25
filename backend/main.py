@@ -2899,7 +2899,8 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
                              compte: Optional[dict] = None, jeton: str = "",
                              root_gb: Optional[int] = None,
                              swap_gb: int = SWAP_GB_DEFAUT,
-                             hyperviseur: Optional[Hypervisor] = None) -> str:
+                             hyperviseur: Optional[Hypervisor] = None,
+                             poste_physique: bool = False) -> str:
     """Le script de premier démarrage Linux, rendu à partir d'un contexte explicite.
 
     Volontairement sans accès à la base : le script est aussi embarqué dans le
@@ -2941,6 +2942,9 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
         # Acces SSH du SITE (cf. `Hypervisor.ssh_root_keys`) : vides hors VM.
         cles_root_site=(hyperviseur.ssh_root_keys or "").strip() if hyperviseur else "",
         mdp_ssh_site=bool(hyperviseur and hyperviseur.ssh_password_login),
+        # Durcissement d'un PC de collaborateur (ClamAV, pare-feu fermé en entrée).
+        # Jamais pour une VM : le pare-feu y couperait le SSH, seul accès possible.
+        poste_physique=poste_physique,
     )
 
 
@@ -2973,6 +2977,7 @@ def _render_linux_firstboot(mac: str, jeton: Optional[str] = None) -> Response:
         root_gb=machine.root_gb,
         swap_gb=machine.swap_gb or SWAP_GB_DEFAUT,
         hyperviseur=hyperviseur,
+        poste_physique=(profile.machine_type != "server" and not machine.hypervisor_id),
     )
     return Response(content=content, media_type="text/plain")
 

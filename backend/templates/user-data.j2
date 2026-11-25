@@ -12,18 +12,25 @@ autoinstall:
     hostname: {{ machine.hostname }}
     username: {{ profile.default_user }}
     password: '{{ machine.password_hash }}'
+{# Un poste n'installe PAS de serveur SSH : son pare-feu bloque toute entrée
+    (consigne du 25/11), un service injoignable n'a pas à exister. L'accès à
+    distance d'un poste passe par TeamViewer, connexion sortante. #}
+{% set poste = profile.machine_type != "server" %}
   ssh:
+{% if poste %}
+    install-server: false
+{% else %}
     install-server: true
     allow-pw: true
 {% if ssh_pubkey %}
     authorized-keys:
       - {{ ssh_pubkey }}
 {% endif %}
+{% endif %}
 {#- Poste de travail : on installe depuis l'ISO Server (l'ISO Desktop, chargée
     en RAM par url=, ferait échouer un PC de 8 Go) et on AJOUTE le bureau.
     ubuntu-desktop-minimal = la « sélection par défaut » de l'installateur
     Desktop ; les logiciels Human's viennent ensuite, par le firstboot. #}
-{% set poste = profile.machine_type != "server" %}
 {% if packages or poste %}
   packages:
 {% if poste %}
