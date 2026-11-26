@@ -659,14 +659,24 @@ else
     usermod -aG sudo {{ profile.default_user | bash_squote }} || true
     _log "Compte local {{ profile.default_user }} cree"
 fi
+{% if poste_physique %}
+# Poste : JAMAIS de sudo sans mot de passe (c'etait la faiblesse des postes
+# Ubuntu existants). Ce compte devient l'administrateur local de secours, plus
+# bas : mot de passe unique conserve par OSIRIS, sudo AVEC mot de passe.
+rm -f /etc/sudoers.d/osiris-default-user
+{% if profile.ssh_authorized_keys %}
+_log "Cles SSH du profil ignorees : un poste n'a pas de serveur SSH (pare-feu ferme en entree)"
+{% endif %}
+{% else %}
 # Aucun mot de passe n'est pose sur ce compte (choix OSIRIS : acces par cle
 # uniquement). Sans sudo sans mot de passe il serait donc inutilisable — c'est
 # exactement ce que font les images cloud pour leur utilisateur par defaut.
 printf '%s ALL=(ALL) NOPASSWD:ALL\n' {{ profile.default_user | bash_squote }} \
     > /etc/sudoers.d/osiris-default-user
 chmod 440 /etc/sudoers.d/osiris-default-user
+{% endif %}
 
-{% if profile.ssh_authorized_keys %}
+{% if profile.ssh_authorized_keys and not poste_physique %}
 _osiris_home=$(getent passwd {{ profile.default_user | bash_squote }} | cut -d: -f6)
 mkdir -p "$_osiris_home/.ssh"
 chmod 700 "$_osiris_home/.ssh"
@@ -720,7 +730,99 @@ else
 fi
 {% endif %}
 
-{% if profile.set_root_password and not mdp_ssh_site %}
+{% if poste_physique and profile.default_user %}
+# ── Administrateur local du poste (modele LAPS) ───────────────────────────────
+# Compte de SECOURS (AD injoignable, domaine casse) : 30 caracteres [A-Za-z0-9]
+# aleatoires (~178 bits, exigence du ticket ISO 27001 du 23/11), uniques a ce
+# poste, conserves chiffres par OSIRIS. Pose SEULEMENT si OSIRIS confirme
+# l'avoir enregistre : dans l'autre ordre, un rappel rate laisserait un
+# administrateur dont plus personne ne connait le mot de passe.
+_adm={{ profile.default_user | bash_squote }}
+_adm_pw=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 30) || true
+_adm_ok=false
+if ! id -u "$_adm" > /dev/null 2>&1; then
+    _log "ECHEC : compte administrateur local $_adm absent"
+elif ! printf '%s' "$_adm_pw" | grep -qxE '[A-Za-z0-9]{30}'; then
+    _log "ECHEC : mot de passe administrateur local non genere"
+elif ! curl -sf -X POST "$osiris_url/machines/$_osiris_mac/laps-password" \
+        -H "Content-Type: application/json" \
+        -d "{\"password\":\"$_adm_pw\"}" --max-time 15 > /dev/null; then
+    _log "ECHEC : OSIRIS n'a pas confirme le mot de passe administrateur local - non applique"
+elif ! printf '%s:%s\n' "$_adm" "$_adm_pw" | chpasswd; then
+    _log "ECHEC : OSIRIS conserve un mot de passe que le poste a refuse (chpasswd) - redeployer"
+else
+    passwd -u "$_adm" > /dev/null 2>&1 || true
+    _adm_ok=true
+    _log "Administrateur local $_adm : mot de passe unique (30 caracteres) conserve par OSIRIS"
+fi
+
+# Sudo : retire du groupe « sudo » (ou l'installateur l'avait mis), droit
+# ecrit nommement dans un fichier a part = la derogation, lisible a l'audit.
+# AVEC mot de passe. visudo valide avant de poser : un sudoers casse
+# priverait TOUT le monde de sudo.
+gpasswd -d "$_adm" sudo > /dev/null 2>&1 || true
+printf '# OSIRIS - derogation : administrateur local de secours (mot de passe dans OSIRIS)\n%s ALL=(ALL:ALL) ALL\n' "$_adm" \
+    > /etc/sudoers.d/.10-osiris-admin-local
+chmod 440 /etc/sudoers.d/.10-osiris-admin-local
+if visudo -cf /etc/sudoers.d/.10-osiris-admin-local > /dev/null 2>&1; then
+    mv /etc/sudoers.d/.10-osiris-admin-local /etc/sudoers.d/10-osiris-admin-local
+else
+    rm -f /etc/sudoers.d/.10-osiris-admin-local
+    _log "ECHEC : regle sudo de l'administrateur local refusee par visudo"
+fi
+
+# Ecran de connexion : jamais de connexion automatique, et pas de liste des
+# comptes (on tape son identifiant AD ; le nom du compte de secours ne
+# s'affiche pas a qui allume le PC). Reprend la recette Ansible des postes.
+if [ -f /etc/gdm3/custom.conf ]; then
+    sed -i -E 's/^#?[[:space:]]*AutomaticLoginEnable[[:space:]]*=.*/AutomaticLoginEnable=false/' /etc/gdm3/custom.conf
+    grep -q '^AutomaticLoginEnable=false' /etc/gdm3/custom.conf \
+        || sed -i '/^\[daemon\]/a AutomaticLoginEnable=false' /etc/gdm3/custom.conf
+fi
+install -d /etc/dconf/profile /etc/dconf/db/gdm.d
+[ -f /etc/dconf/profile/gdm ] \
+    || printf 'user-db:user\nsystem-db:gdm\nfile-db:/usr/share/gdm/greeter-dconf-defaults\n' > /etc/dconf/profile/gdm
+printf '[org/gnome/login-screen]\ndisable-user-list=true\n' > /etc/dconf/db/gdm.d/00-osiris-ecran-connexion
+dconf update > /dev/null 2>&1 || _log "AVERTISSEMENT : dconf update en echec - liste des comptes encore visible"
+
+{% if (profile.laps_rotation_days | default(0)) > 0 %}
+# Rotation, comme LAPS Windows : chaque jour (et 5 min apres le demarrage), le
+# poste demande a OSIRIS si l'echeance de {{ profile.laps_rotation_days }} jours est passee. Connexions
+# SORTANTES seulement : le pare-feu du poste n'a rien a ouvrir.
+cat > /usr/local/sbin/osiris-rotation-admin <<OSIRIS_ROT
+#!/bin/bash
+# Pose par OSIRIS : rotation du mot de passe de l'administrateur local.
+url={{ osiris_url | bash_squote }}
+mac=$_osiris_mac
+ip={{ osiris_ip | bash_squote }}
+OSIRIS_ROT
+cat >> /usr/local/sbin/osiris-rotation-admin <<'OSIRIS_ROT'
+compte=$(sed -n 's/^\([^ ]*\) ALL=(ALL:ALL) ALL$/\1/p' /etc/sudoers.d/10-osiris-admin-local)
+[ -n "$compte" ] || exit 1
+opts=(-sf --max-time 15)
+[ -r /var/lib/osiris/jeton ] && opts+=(-H "X-Osiris-Jeton: $(cat /var/lib/osiris/jeton)")
+case "$url" in https://*) h=${url#https://}; h=${h%%/*}; h=${h%%:*}; [ -n "$ip" ] && opts+=(--resolve "$h:443:$ip") ;; esac
+curl "${opts[@]}" "$url/machines/$mac/laps-due" | grep -q '"due": *true' || exit 0
+pw=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 30)
+printf '%s' "$pw" | grep -qxE '[A-Za-z0-9]{30}' || exit 1
+# OSIRIS d'abord : un mot de passe change mais jamais conserve serait perdu.
+curl "${opts[@]}" -X POST -H "Content-Type: application/json" \
+    -d "{\"password\":\"$pw\"}" "$url/machines/$mac/laps-password" > /dev/null || exit 1
+printf '%s:%s\n' "$compte" "$pw" | chpasswd && echo "mot de passe de $compte renouvele"
+OSIRIS_ROT
+chmod 700 /usr/local/sbin/osiris-rotation-admin
+printf '[Unit]\nDescription=OSIRIS - rotation du mot de passe administrateur local\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=oneshot\nExecStart=/usr/local/sbin/osiris-rotation-admin\n' \
+    > /etc/systemd/system/osiris-rotation-admin.service
+printf '[Unit]\nDescription=OSIRIS - rotation administrateur local, verification quotidienne\n[Timer]\nOnBootSec=5min\nOnUnitActiveSec=1d\nPersistent=true\n[Install]\nWantedBy=timers.target\n' \
+    > /etc/systemd/system/osiris-rotation-admin.timer
+systemctl daemon-reload || true
+systemctl enable osiris-rotation-admin.timer > /dev/null 2>&1 \
+    && _log "Rotation du mot de passe administrateur : tous les {{ profile.laps_rotation_days }} jours" \
+    || _log "AVERTISSEMENT : minuterie de rotation non activee"
+{% endif %}
+{% endif %}
+
+{% if profile.set_root_password and not mdp_ssh_site and not poste_physique %}
 # ── Mot de passe root de secours ──────────────────────────────────────────────
 # Acces CONSOLE de secours, pour le jour ou le reseau ou SSH est tombe. Root
 # reste interdit en SSH (cf. durcissement plus bas) : ce mot de passe ne sert
@@ -1472,6 +1574,35 @@ else
     _add_test "Ping entrant bloque" false "la regle de blocage du ping n'est pas chargee"
     _non_conforme "ping entrant accepte"
 fi
+
+{% if profile.default_user %}
+# 6. Administrateur local et sudo, constates sur le poste. Le mot de passe est
+#    compare a l'empreinte de /etc/shadow (crypt de la libc : yescrypt compris),
+#    passe par l'environnement, jamais affiche.
+_adm_manques=""
+if [ "$_adm_ok" = true ]; then
+    _adm_hash=$(getent shadow "$_adm" | cut -d: -f2) || true
+    P="$_adm_pw" H="$_adm_hash" perl -e 'exit(crypt($ENV{P}, $ENV{H}) eq $ENV{H} ? 0 : 1)' \
+        || _adm_manques="$_adm_manques mot de passe du poste different de celui conserve par OSIRIS,"
+else
+    _adm_manques="$_adm_manques mot de passe non pose (voir le journal),"
+fi
+sudo -l -U "$_adm" 2>/dev/null | grep -q '(ALL : ALL) ALL' \
+    || _adm_manques="$_adm_manques $_adm n'a pas sudo,"
+_sans_mdp=$(grep -rlsE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d 2>/dev/null | tr '\n' ' ') || true
+[ -z "$_sans_mdp" ] || _adm_manques="$_adm_manques sudo SANS mot de passe dans ${_sans_mdp% },"
+_membres_sudo=$(getent group sudo | cut -d: -f4) || true
+[ -z "$_membres_sudo" ] || _adm_manques="$_adm_manques groupe sudo non vide ($_membres_sudo),"
+grep -qsE '^[[:space:]]*AutomaticLoginEnable[[:space:]]*=[[:space:]]*[Tt]rue' /etc/gdm3/custom.conf \
+    && _adm_manques="$_adm_manques connexion automatique active,"
+if [ -z "$_adm_manques" ]; then
+    _add_test "Administrateur local et sudo" true "$_adm : mot de passe unique conserve par OSIRIS, sudo avec mot de passe ; aucun sudo sans mot de passe"
+else
+    _add_test "Administrateur local et sudo" false "${_adm_manques%,}"
+    _non_conforme "administrateur local ou droits sudo non conformes"
+fi
+unset _adm_pw
+{% endif %}
 {% endif %}
 
 {% if chiffrer %}

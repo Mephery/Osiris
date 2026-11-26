@@ -7,7 +7,7 @@ post-installation applicatif, et mécanisme d'amorçage générique.
 import pytest
 from sqlmodel import Session as _BaseSession
 
-from models import engine, Machine, Profile, Organization, Application
+from models import engine, Machine, Profile, Organization, Application, Hypervisor
 
 
 def Session(bind):
@@ -19,7 +19,10 @@ def linux_setup(clean_db):
     """Une organisation avec collecteur Zabbix, un profil Ubuntu, une machine supervisée."""
     with Session(engine) as session:
         org = Organization(name="Organisation test", slug="org-test", zabbix_server="192.0.2.130")
-        profile = Profile(name="Ubuntu test", os="ubuntu", join_domain=False)
+        # « server » : SRV-LINUX-01 est un serveur. Un profil laissé au type par
+        # défaut (poste) recevrait le durcissement des postes physiques.
+        profile = Profile(name="Ubuntu test", os="ubuntu", join_domain=False,
+                          machine_type="server")
         session.add(org)
         session.add(profile)
         session.commit()
@@ -156,20 +159,38 @@ def test_compte_local_cree_sil_manque(client, linux_setup):
     assert "/etc/sudoers.d/osiris-default-user" in script
 
 
-def test_cles_ssh_posees_meme_sur_un_poste_de_travail(client, linux_setup):
-    """Le profil n'est pas 'server' ici : les clés doivent quand même être posées."""
+def _profil_poste_avec_cle(linux_setup, *, sur_hyperviseur: bool):
     with Session(engine) as session:
         profile = session.get(Profile, linux_setup["profile"].id)
         profile.default_user = "humans"
         profile.ssh_authorized_keys = "ssh-ed25519 AAAAC3Nz coline@osiris"
         profile.machine_type = "workstation"
         session.add(profile)
+        if sur_hyperviseur:
+            h = Hypervisor(name="h", url="https://h:8006")
+            session.add(h); session.commit(); session.refresh(h)
+            machine = session.get(Machine, linux_setup["machine"].id)
+            machine.hypervisor_id = h.id
+            session.add(machine)
         session.commit()
+
+
+def test_cles_ssh_posees_meme_sur_une_vm_de_type_poste(client, linux_setup):
+    """Le profil n'est pas 'server' ici : sur une VM, les clés sont quand même posées."""
+    _profil_poste_avec_cle(linux_setup, sur_hyperviseur=True)
     script = _firstboot(client)
     assert "ssh-ed25519 AAAAC3Nz coline@osiris" in script
     assert "authorized_keys" in script
     # Une clé sans serveur SSH ne sert à rien
     assert "openssh-server" in script
+
+
+def test_cles_ssh_ignorees_et_dites_sur_un_pc_physique(client, linux_setup):
+    """Un poste physique n'a pas de serveur SSH (pare-feu fermé en entrée)."""
+    _profil_poste_avec_cle(linux_setup, sur_hyperviseur=False)
+    script = _firstboot(client)
+    assert "ssh-ed25519 AAAAC3Nz coline@osiris" not in script
+    assert "Cles SSH du profil ignorees" in script
 
 
 # ── Crochet de post-installation Linux ────────────────────────────────────────

@@ -3530,12 +3530,19 @@ def get_all_machines(org_id: Optional[int] = None):
         # console), ou le compte du profil quand le site autorise le SSH par mot de
         # passe (cf. `Hypervisor.ssh_password_login`) — root n'en a alors aucun.
         hv_mdp = {h.id for h in session.exec(select(Hypervisor)).all() if h.ssh_password_login}
-        comptes_profil = {p.id: p.default_user for p in session.exec(select(Profile)).all()}
+        profils = session.exec(select(Profile)).all()
+        comptes_profil = {p.id: p.default_user for p in profils}
+        # Poste physique Linux : le mot de passe conservé est celui de son
+        # administrateur local (le compte du profil), root y reste verrouillé.
+        profils_poste = {p.id for p in profils if p.machine_type != "server"}
 
         def compte_du_mdp(m: Machine) -> str:
             if m.os == "windows":
                 return ""
             if m.hypervisor_id in hv_mdp and comptes_profil.get(m.profile_id):
+                return comptes_profil[m.profile_id]
+            if (not m.hypervisor_id and m.profile_id in profils_poste
+                    and comptes_profil.get(m.profile_id)):
                 return comptes_profil[m.profile_id]
             return "root"
 

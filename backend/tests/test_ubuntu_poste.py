@@ -419,3 +419,67 @@ def test_dracut_travaille_hors_des_dossiers_surveilles_par_l_antivirus():
     s = _firstboot_durci()
     assert 'tmpdir="/var/lib/osiris/dracut-tmp"' in s
     assert s.index("90-osiris-tmpdir.conf") < s.index("systemctl enable --now clamav-clamonacc")
+
+
+# ── Administrateur local du poste (modèle LAPS) et sudo ─────────────────────
+
+def test_un_poste_n_a_jamais_de_sudo_sans_mot_de_passe():
+    """C'était la faiblesse des postes Ubuntu existants, et OSIRIS la reproduisait."""
+    s = _firstboot_durci()
+    assert "NOPASSWD" not in s.split("# 6. Administrateur local")[0]
+    assert "rm -f /etc/sudoers.d/osiris-default-user" in s
+
+
+def test_un_serveur_garde_son_sudo_par_cle():
+    s = _firstboot_poste(machine_type="server")
+    assert "NOPASSWD:ALL" in s and "10-osiris-admin-local" not in s
+
+
+def test_l_administrateur_recoit_30_caracteres_apres_confirmation_d_osiris():
+    s = _firstboot_durci()
+    assert "tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 30" in s
+    i_osiris = s.index('"$osiris_url/machines/$_osiris_mac/laps-password"')
+    i_pose = s.index('printf \'%s:%s\\n\' "$_adm" "$_adm_pw" | chpasswd')
+    assert i_osiris < i_pose
+
+
+def test_le_sudo_de_l_administrateur_est_une_derogation_ecrite_et_validee():
+    s = _firstboot_durci()
+    assert 'gpasswd -d "$_adm" sudo' in s
+    assert "%s ALL=(ALL:ALL) ALL" in s
+    assert "visudo -cf /etc/sudoers.d/.10-osiris-admin-local" in s
+
+
+def test_root_reste_verrouille_sur_un_poste():
+    """Même si le profil coche le mot de passe root de secours."""
+    assert '"root:$_root_pw"' not in _firstboot_durci(set_root_password=True)
+
+
+def test_ni_connexion_automatique_ni_liste_des_comptes():
+    s = _firstboot_durci()
+    assert "AutomaticLoginEnable=false" in s and "disable-user-list=true" in s
+
+
+def test_le_rapport_prouve_le_mot_de_passe_et_l_absence_de_sudo_sans_mot_de_passe():
+    s = _firstboot_durci()
+    assert '_add_test "Administrateur local et sudo" true' in s
+    assert "crypt($ENV{P}, $ENV{H})" in s
+    assert "NOPASSWD' /etc/sudoers /etc/sudoers.d" in s
+
+
+def test_pas_de_rotation_si_le_profil_n_en_demande_pas():
+    assert "osiris-rotation-admin" not in _firstboot_durci(laps_rotation_days=0)
+
+
+def test_rotation_quotidienne_demandee_a_osiris_et_conservee_avant_d_etre_appliquee():
+    s = _firstboot_durci(laps_rotation_days=30)
+    assert "OnUnitActiveSec=1d" in s and "laps-due" in s
+    script = s.split("cat >> /usr/local/sbin/osiris-rotation-admin <<'OSIRIS_ROT'")[1].split("OSIRIS_ROT")[0]
+    assert script.index("/laps-password") < script.index("| chpasswd")
+
+
+def test_le_script_de_rotation_rendu_est_du_bash_valide(tmp_path):
+    s = _firstboot_durci(laps_rotation_days=30)
+    script = s.split("cat >> /usr/local/sbin/osiris-rotation-admin <<'OSIRIS_ROT'")[1].split("\nOSIRIS_ROT")[0]
+    f = tmp_path / "rot.sh"; f.write_text("#!/bin/bash\n" + script)
+    assert subprocess.run(["bash", "-n", str(f)]).returncode == 0

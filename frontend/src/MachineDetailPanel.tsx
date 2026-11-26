@@ -331,7 +331,9 @@ export function MachineDetailPanel({
                 {machine.os === 'windows'
                   ? 'Mot de passe admin local (LAPS)'
                   : machine.compte_mdp && machine.compte_mdp !== 'root'
-                    ? `Mot de passe de ${machine.compte_mdp} (SSH et console)`
+                    ? (vm
+                        ? `Mot de passe de ${machine.compte_mdp} (SSH et console)`
+                        : `Mot de passe de ${machine.compte_mdp} (administrateur local, sudo)`)
                     : 'Mot de passe root (secours console)'}
               </p>
               {machine.has_laps ? (
