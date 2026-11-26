@@ -301,6 +301,14 @@ fi
 
 install -d -m 700 /var/lib/osiris/quarantaine
 
+# dracut (initramfs) assemble ses milliers de fichiers dans /var/tmp, que le
+# temps reel surveille : vu au banc le 26/11, une reconstruction a pris plus de
+# 15 min de processeur au lieu d'une. Toute mise a jour du noyau relance dracut.
+# Son dossier de travail passe hors des dossiers surveilles (root seul) : ce
+# sont des fichiers systeme copies depuis des paquets signes.
+install -d -m 700 /var/lib/osiris/dracut-tmp
+printf 'tmpdir="/var/lib/osiris/dracut-tmp"\n' > /etc/dracut.conf.d/90-osiris-tmpdir.conf
+
 # La configuration est REAPPLIQUEE a chaque demarrage de clamd : une mise a jour
 # du paquet regenere clamd.conf et n'y garde qu'UN chemin par option (lu dans
 # son postinst) - l'analyse temps reel se reduirait alors a /home sans le dire.
@@ -426,6 +434,85 @@ if command -v ufw > /dev/null 2>&1; then
         || _log "ECHEC : ufw n'a pas pu etre active"
     # « enable » recharge les regles par defaut, pas forcement before.rules deja charge
     ufw reload > /dev/null 2>&1 || true
+fi
+{% endif %}
+
+{% if chiffrer %}
+# ── Chiffrement du disque : liaison a la puce TPM{{ ' + PIN' if profile.bitlocker_pin else '' }} ───────────────────────
+# L'installation a chiffre le disque (LUKS) avec une phrase PROVISOIRE, rangee
+# dans l'initramfs pour ce seul demarrage. Ici, dans cet ordre, et chaque etape
+# seulement si la precedente est PROUVEE :
+#   1. cle de recuperation creee sur le disque, puis CONFIRMEE recue par OSIRIS ;
+#   2. disque lie a la puce TPM (PCR 7 = etat du Secure Boot){{ ', avec un PIN' if profile.bitlocker_pin else '' }} ;
+#   3. phrase provisoire effacee du disque ET de l'initramfs.
+# Un arret en route laisse un disque qui s'ouvre encore (phrase provisoire) et
+# un poste signale non conforme ; jamais un disque que plus rien n'ouvre.
+_luks_conforme=false
+_luks_nom=$(awk '$1 !~ /^#/ && NF {print $1; exit}' /etc/crypttab 2>/dev/null) || true
+_luks_cle="/etc/cryptsetup-keys.d/${_luks_nom}.key"
+_luks_dev=""
+[ -n "$_luks_nom" ] && _luks_dev=$(cryptsetup status "$_luks_nom" 2>/dev/null | awk '$1 == "device:" {print $2}') || true
+_tpm_version=$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null) || true
+if [ -z "$_luks_dev" ]; then
+    _log "ECHEC : le disque n'est pas chiffre (aucun volume LUKS ouvert) - redeployer le poste"
+elif [ ! -f "$_luks_cle" ]; then
+    # Relance du premier demarrage apres une liaison reussie : rien a refaire.
+    _log "Chiffrement : deja lie a la puce (plus de phrase provisoire) - inchange"
+    _luks_conforme=true
+elif [ "$_tpm_version" != 2 ]; then
+    _log "ECHEC : aucune puce TPM 2.0 active - l'activer dans le BIOS (Security > TPM) puis redeployer"
+else
+    # 1. Cle de recuperation : 64 caracteres, generee par la machine, jamais
+    #    affichee. Elle ne quitte le poste que vers OSIRIS.
+    _luks_recup=$(systemd-cryptenroll --unlock-key-file="$_luks_cle" --recovery-key "$_luks_dev" 2>/dev/null \
+        | grep -oE '([cbdefghijklnrtuv]{8}-){7}[cbdefghijklnrtuv]{8}' | head -1) || true
+{% if profile.bitlocker_pin %}
+    # PIN a 6 chiffres, comme BitLocker : la puce bloque apres quelques erreurs,
+    # c'est elle qui le rend sur. Jamais de 0 en tete (lu comme oublie au clavier).
+    _luks_pin=$(shuf -i 100000-999999 -n 1)
+{% else %}
+    _luks_pin=""
+{% endif %}
+    if [ -z "$_luks_recup" ]; then
+        _log "ECHEC : cle de recuperation non creee - disque laisse sur sa phrase provisoire"
+    elif ! curl -sf -X POST "$osiris_url/machines/$_osiris_mac/bitlocker-key" \
+            -H "Content-Type: application/json" \
+            -d "{\"key\":\"$_luks_recup\",\"pin\":\"$_luks_pin\"}" --max-time 15 > /dev/null; then
+        # Sans cle chez OSIRIS, une panne de puce rendrait le disque irrecuperable :
+        # on ne va pas plus loin.
+        _log "ECHEC : OSIRIS n'a pas confirme la cle de recuperation - disque laisse sur sa phrase provisoire"
+    else
+        _log "Cle de recuperation conservee par OSIRIS"
+        # 2. Liaison a la puce. Le PIN passe par l'environnement (NEWPIN), jamais
+        #    sur la ligne de commande, visible de tous dans la liste des processus.
+        if NEWPIN="$_luks_pin" systemd-cryptenroll --unlock-key-file="$_luks_cle" \
+                --tpm2-device=auto --tpm2-pcrs=7 --tpm2-with-pin={{ 'yes' if profile.bitlocker_pin else 'no' }} \
+                "$_luks_dev" > /dev/null 2>&1 \
+           && cryptsetup luksDump "$_luks_dev" 2>/dev/null | grep -q 'systemd-tpm2'; then
+            _log "Disque lie a la puce TPM{{ ' (PIN a 6 chiffres, visible dans la fiche OSIRIS)' if profile.bitlocker_pin else '' }}"
+            # crypttab : l'initramfs interrogera la puce au lieu du fichier de cle.
+            sed -i -E "/^${_luks_nom}[[:space:]]/{/tpm2-device=/!s/[[:space:]]*\$/,tpm2-device=auto/}" /etc/crypttab
+            # 3. Effacer la phrase provisoire : son emplacement d'abord (le disque
+            #    ne l'accepte plus), puis le fichier, puis l'initramfs reconstruit.
+            _luks_slot=$(cryptsetup open --test-passphrase --key-file "$_luks_cle" -v "$_luks_dev" 2>&1 \
+                | sed -nE 's/^Key slot ([0-9]+) unlocked.*/\1/p') || true
+            if [ -n "$_luks_slot" ] && cryptsetup luksKillSlot -q "$_luks_dev" "$_luks_slot" > /dev/null 2>&1; then
+                shred -u "$_luks_cle" 2>/dev/null || rm -f "$_luks_cle"
+                rm -f /etc/dracut.conf.d/90-osiris-cle-provisoire.conf
+                if _dracut_out=$(dracut -f --regenerate-all 2>&1); then
+                    _log "Phrase provisoire effacee - le disque ne s'ouvre plus que par la puce{{ ' et le PIN' if profile.bitlocker_pin else '' }} (ou la cle de recuperation)"
+                    _luks_conforme=true
+                else
+                    _osiris_log "dracut : $(printf '%s' "$_dracut_out" | tail -3 | tr '\n' ' ')"
+                    _log "ECHEC : initramfs non reconstruit - le prochain demarrage pourrait demander la cle de recuperation"
+                fi
+            else
+                _log "ECHEC : phrase provisoire non effacee (emplacement ${_luks_slot:-introuvable})"
+            fi
+        else
+            _log "ECHEC : liaison a la puce TPM refusee - disque laisse sur sa phrase provisoire"
+        fi
+    fi
 fi
 {% endif %}
 
@@ -1384,6 +1471,36 @@ if iptables -S ufw-before-input 2>/dev/null | grep -qE -- '--icmp-type 8 -j DROP
 else
     _add_test "Ping entrant bloque" false "la regle de blocage du ping n'est pas chargee"
     _non_conforme "ping entrant accepte"
+fi
+{% endif %}
+
+{% if chiffrer %}
+# 5. Chiffrement : lu sur le disque et dans CHAQUE initramfs (le prochain
+#    demarrage prend le noyau le plus recent, pas forcement celui-ci).
+_luks_manques=""
+if [ "$_luks_conforme" = true ] && [ -n "$_luks_dev" ]; then
+    _luks_dump=$(cryptsetup luksDump "$_luks_dev" 2>/dev/null) || true
+    _luks_slots=$(printf '%s\n' "$_luks_dump" | grep -cE '^[[:space:]]+[0-9]+: luks2') || true
+    printf '%s' "$_luks_dump" | grep -q 'systemd-tpm2' || _luks_manques="$_luks_manques liaison TPM absente,"
+    printf '%s' "$_luks_dump" | grep -q 'systemd-recovery' || _luks_manques="$_luks_manques cle de recuperation absente,"
+    [ "$_luks_slots" = 2 ] || _luks_manques="$_luks_manques $_luks_slots emplacements de cle au lieu de 2 (puce + recuperation),"
+    grep -qE "^${_luks_nom}[[:space:]].*tpm2-device=" /etc/crypttab || _luks_manques="$_luks_manques crypttab sans tpm2-device,"
+    for _initrd in /boot/initrd.img-*; do
+        [ -f "$_initrd" ] || continue
+        _contenu=$(lsinitrd "$_initrd" 2>/dev/null) || true
+        printf '%s' "$_contenu" | grep -q 'cryptsetup-keys.d/.' \
+            && _luks_manques="$_luks_manques phrase provisoire encore dans ${_initrd##*/},"
+        printf '%s' "$_contenu" | grep -q 'libcryptsetup-token-systemd-tpm2' \
+            || _luks_manques="$_luks_manques ${_initrd##*/} ne sait pas interroger la puce,"
+    done
+else
+    _luks_manques=" liaison a la puce non terminee (voir le journal),"
+fi
+if [ -z "$_luks_manques" ]; then
+    _add_test "Chiffrement du disque" true "LUKS lie a la puce TPM{{ ' + PIN' if profile.bitlocker_pin else '' }}, cle de recuperation dans OSIRIS"
+else
+    _add_test "Chiffrement du disque" false "${_luks_manques%,}"
+    _non_conforme "chiffrement du disque incomplet"
 fi
 {% endif %}
 

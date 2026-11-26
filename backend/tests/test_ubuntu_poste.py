@@ -20,10 +20,11 @@ import worker
 from models import OsImage, Profile
 
 
-def _user_data(machine_type: str, extra: str = "") -> dict:
+def _user_data(machine_type: str, extra: str = "", chiffrer: bool = False) -> dict:
     profile = Profile(name="t", os="ubuntu", machine_type=machine_type, extra_packages=extra)
     contenu = main.jinja_env.get_template("user-data.j2").render(
         machine=SimpleNamespace(hostname="HCKLTEST01", password_hash="$6$x$y"),
+        chiffrer=chiffrer, cle_provisoire="Cle-Provisoire_42",
         profile=profile, ssh_pubkey="", packages=[p for p in extra.split(",") if p],
         mac="52:54:00:00:00:01", osiris_url="http://osiris",
         status_url="http://osiris/machines/52:54:00:00:00:01/status",
@@ -301,3 +302,120 @@ def test_clamd_ne_garde_pas_tmp_pour_ses_fichiers_temporaires():
 
 def test_le_temps_reel_est_prouve_dans_chaque_dossier_surveille():
     assert "for _dossier in /home /tmp /var/tmp; do" in _firstboot_durci()
+
+
+
+# ── Chiffrement du disque : LUKS lié à la puce TPM (+ PIN) ───────────────────
+
+def test_un_poste_chiffre_s_installe_sur_luks_avec_une_phrase_provisoire():
+    ud = _user_data("workstation", chiffrer=True)
+    assert ud["storage"]["layout"] == {"name": "lvm", "sizing-policy": "all",
+                                       "password": "Cle-Provisoire_42"}
+    assert {"cryptsetup", "systemd-cryptsetup", "tpm2-tools"} <= set(ud["packages"])
+
+
+def test_sans_chiffrement_le_disque_reste_en_direct():
+    assert _user_data("workstation")["storage"]["layout"] == {"name": "direct"}
+
+
+def test_la_phrase_provisoire_va_dans_l_initramfs_avant_le_statut_final():
+    commandes = _user_data("workstation", chiffrer=True)["late-commands"]
+    cle = next(i for i, c in enumerate(commandes) if "cryptsetup-keys.d" in c)
+    assert cle < len(commandes) - 1 and "status=deployed" in commandes[-1]
+    assert "set -e" in commandes[cle], "un échec doit faire échouer l'installation"
+    assert "dracut -f --regenerate-all" in commandes[cle]
+    assert "|| true" not in commandes[cle]
+
+
+def test_l_installateur_recoit_une_phrase_differente_a_chaque_fois(client, monkeypatch):
+    from models import engine, Machine
+    from sqlmodel import Session
+    with Session(engine) as s:
+        p = Profile(name="poste", os="ubuntu", machine_type="workstation", join_domain=False)
+        s.add(p); s.commit(); s.refresh(p)
+        s.add(Machine(mac="525400000078", hostname="HCKLTEST78", client="test", os="ubuntu",
+                      profile_id=p.id, password_hash="$6$x$y")); s.commit()
+    monkeypatch.setattr(main, "_exiger_fenetre_de_deploiement", lambda *a: None)
+    lire = lambda: yaml.safe_load(client.get("/cloud-init/525400000078/user-data").text)
+    a, b = lire()["autoinstall"]["storage"]["layout"], lire()["autoinstall"]["storage"]["layout"]
+    assert a["name"] == "lvm" and a["password"] != b["password"]
+    assert len(a["password"]) >= 40
+
+
+@pytest.mark.parametrize("champs, attendu", [
+    ({}, True),
+    ({"machine_type": "server"}, False),
+    ({"enable_bitlocker": False}, False),
+    ({"hypervisor": 3}, False),
+])
+def test_qui_est_chiffre(champs, attendu):
+    p = Profile(name="p", os="ubuntu", machine_type=champs.get("machine_type", "workstation"),
+                enable_bitlocker=champs.get("enable_bitlocker", True))
+    m = SimpleNamespace(hypervisor_id=champs.get("hypervisor"))
+    assert main._chiffrer_poste_linux(p, m) is attendu
+
+
+def _firstboot_chiffre(pin: bool) -> str:
+    ctx = {"os": "ubuntu", "default_user": "osiris", "join_domain": False,
+           "machine_type": "workstation", "app_ids": "", "tv_suffix": "",
+           "vm_data_disk_gb": 0, "set_root_password": True,
+           "enable_bitlocker": True, "bitlocker_pin": pin}
+    return main._firstboot_linux_content(
+        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        linux_apps=[], zabbix=None, osiris_url="http://osiris.test",
+        poste_physique=True, chiffrer=True)
+
+
+def test_l_ordre_ne_peut_jamais_laisser_un_disque_sans_cle():
+    """Clé de récupération confirmée par OSIRIS, PUIS liaison à la puce, PUIS
+    seulement effacement de la phrase provisoire."""
+    s = _firstboot_chiffre(pin=True)
+    i_recup = s.index("--recovery-key")
+    i_osiris = s.index('"$osiris_url/machines/$_osiris_mac/bitlocker-key"')
+    i_tpm = s.index("--tpm2-device=auto")
+    i_efface = s.index("luksKillSlot")
+    assert i_recup < i_osiris < i_tpm < i_efface
+    assert "elif ! curl -sf" in s, "sans confirmation d'OSIRIS, on s'arrête"
+
+
+def test_le_pin_ne_passe_jamais_sur_la_ligne_de_commande():
+    s = _firstboot_chiffre(pin=True)
+    assert 'NEWPIN="$_luks_pin" systemd-cryptenroll' in s
+    assert "--tpm2-with-pin=yes" in s
+    assert "shuf -i 100000-999999" in s
+
+
+def test_sans_pin_la_puce_deverrouille_seule():
+    s = _firstboot_chiffre(pin=False)
+    assert "--tpm2-with-pin=no" in s and "shuf -i" not in s
+
+
+def test_le_chiffrement_est_prouve_dans_le_rapport():
+    s = _firstboot_chiffre(pin=True)
+    assert '_add_test "Chiffrement du disque" true' in s
+    assert "for _initrd in /boot/initrd.img-*" in s
+    assert "libcryptsetup-token-systemd-tpm2" in s
+
+
+def test_sans_chiffrement_rien_ne_touche_au_disque():
+    assert "cryptenroll" not in _firstboot_durci()
+
+
+def test_crypttab_gagne_tpm2_device_une_seule_fois():
+    import re
+    s = _firstboot_chiffre(pin=True)
+    sed = re.search(r'sed -i -E "(.*?)" /etc/crypttab', s).group(1).replace("${_luks_nom}", "dm_crypt-0").replace("\\$", "$")
+    ligne = "dm_crypt-0 UUID=abcd none luks,discard\nautre UUID=ef none luks\n"
+    une = subprocess.run(["sed", "-E", sed], input=ligne, capture_output=True, text=True, check=True).stdout
+    assert une.splitlines() == ["dm_crypt-0 UUID=abcd none luks,discard,tpm2-device=auto",
+                                "autre UUID=ef none luks"]
+    deux = subprocess.run(["sed", "-E", sed], input=une, capture_output=True, text=True, check=True).stdout
+    assert deux == une, "relancé, le script n'ajoute pas l'option deux fois"
+
+
+def test_dracut_travaille_hors_des_dossiers_surveilles_par_l_antivirus():
+    """Vu au banc le 26/11 : dracut dans /var/tmp, scanné fichier par fichier,
+    15 min au lieu d'une. Chaque mise à jour du noyau relance dracut."""
+    s = _firstboot_durci()
+    assert 'tmpdir="/var/lib/osiris/dracut-tmp"' in s
+    assert s.index("90-osiris-tmpdir.conf") < s.index("systemctl enable --now clamav-clamonacc")

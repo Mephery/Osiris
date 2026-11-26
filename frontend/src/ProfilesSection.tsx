@@ -237,6 +237,21 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
               </label>
             </>
           )}
+          {newProfile.os === 'ubuntu' && newProfile.machine_type !== 'server' && (
+            <div className="col-span-2 sm:col-span-3 space-y-1">
+              <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+                <input type="checkbox" checked={newProfile.enable_bitlocker ?? true} onChange={e => setNewProfile({ ...newProfile, enable_bitlocker: e.target.checked })} className="accent-blue-500" />
+                Chiffrer le disque (LUKS lié à la puce TPM, clé de récupération dans OSIRIS)
+              </label>
+              {newProfile.enable_bitlocker && (
+                <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pl-5">
+                  <input type="checkbox" checked={newProfile.bitlocker_pin ?? false} onChange={e => setNewProfile({ ...newProfile, bitlocker_pin: e.target.checked })} className="accent-amber-500" />
+                  PIN à 6 chiffres à chaque démarrage (visible dans la fiche du poste)
+                </label>
+              )}
+              <p className="text-[9px] text-slate-600">PC physique uniquement : le choix se fait à l'installation, il faut redéployer pour le changer.</p>
+            </div>
+          )}
           {newProfile.os === 'windows' && (
             <>
               <div className="col-span-2 sm:col-span-1 space-y-1">
@@ -451,6 +466,21 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
                     </>)}
                   </>)
                 })()}
+                {editingProfile.os === 'ubuntu' && editingProfile.machine_type !== 'server' && (
+                  <div className="col-span-2 sm:col-span-3 space-y-1">
+                    <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+                      <input type="checkbox" checked={editingProfile.enable_bitlocker ?? true} onChange={e => setEditingProfile({ ...editingProfile, enable_bitlocker: e.target.checked })} className="accent-blue-500" />
+                      Chiffrer le disque (LUKS lié à la puce TPM, clé de récupération dans OSIRIS)
+                    </label>
+                    {editingProfile.enable_bitlocker && (
+                      <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pl-5">
+                        <input type="checkbox" checked={editingProfile.bitlocker_pin ?? false} onChange={e => setEditingProfile({ ...editingProfile, bitlocker_pin: e.target.checked })} className="accent-amber-500" />
+                        PIN à 6 chiffres à chaque démarrage (visible dans la fiche du poste)
+                      </label>
+                    )}
+                    <p className="text-[9px] text-slate-600">PC physique uniquement : le choix se fait à l'installation, il faut redéployer pour le changer.</p>
+                  </div>
+                )}
                 {editingProfile.os === 'windows' && (<>
                   <div className="col-span-2 space-y-1">
                     <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">

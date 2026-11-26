@@ -2853,6 +2853,14 @@ def get_vendor_data(mac: str):
     return Response(content="", media_type="text/plain")
 
 
+def _chiffrer_poste_linux(profile: Profile, machine: Machine) -> bool:
+    """Un PC physique de collaborateur dont le profil demande le chiffrement.
+    Jamais une VM : son disque vit chez l'hyperviseur, et personne n'y
+    taperait de PIN au démarrage."""
+    return (profile.machine_type != "server" and not machine.hypervisor_id
+            and bool(profile.enable_bitlocker))
+
+
 @app.get("/cloud-init/{mac}/user-data")
 def get_user_data(mac: str):
     clean_mac = validate_mac(mac)
@@ -2868,6 +2876,11 @@ def get_user_data(mac: str):
     content = jinja_env.get_template("user-data.j2").render(
         machine=machine,
         profile=profile,
+        # Poste physique : disque chiffré si le profil le demande (même réglage
+        # que BitLocker). La phrase provisoire change à chaque rendu et n'est
+        # gardée nulle part : le premier démarrage l'efface du disque.
+        chiffrer=_chiffrer_poste_linux(profile, machine),
+        cle_provisoire=secrets.token_urlsafe(32),
         ssh_pubkey=SSH_PUBKEY,
         packages=packages,
         mac=clean_mac,
@@ -2900,7 +2913,8 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
                              root_gb: Optional[int] = None,
                              swap_gb: int = SWAP_GB_DEFAUT,
                              hyperviseur: Optional[Hypervisor] = None,
-                             poste_physique: bool = False) -> str:
+                             poste_physique: bool = False,
+                             chiffrer: bool = False) -> str:
     """Le script de premier démarrage Linux, rendu à partir d'un contexte explicite.
 
     Volontairement sans accès à la base : le script est aussi embarqué dans le
@@ -2945,6 +2959,9 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
         # Durcissement d'un PC de collaborateur (ClamAV, pare-feu fermé en entrée).
         # Jamais pour une VM : le pare-feu y couperait le SSH, seul accès possible.
         poste_physique=poste_physique,
+        # Le disque a été chiffré à l'installation (même décision que user-data) :
+        # le lier à la puce TPM et effacer la phrase provisoire.
+        chiffrer=chiffrer,
     )
 
 
@@ -2978,6 +2995,7 @@ def _render_linux_firstboot(mac: str, jeton: Optional[str] = None) -> Response:
         swap_gb=machine.swap_gb or SWAP_GB_DEFAUT,
         hyperviseur=hyperviseur,
         poste_physique=(profile.machine_type != "server" and not machine.hypervisor_id),
+        chiffrer=_chiffrer_poste_linux(profile, machine),
     )
     return Response(content=content, media_type="text/plain")
 

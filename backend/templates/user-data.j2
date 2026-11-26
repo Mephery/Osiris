@@ -7,7 +7,17 @@ autoinstall:
   timezone: {{ profile.timezone }}
   storage:
     layout:
+{% if chiffrer %}
+{#- Disque chiffré (LUKS sous LVM). La phrase est PROVISOIRE : aléatoire, propre
+    à ce rendu, elle ne sert qu'à démarrer une fois sans saisie. Le premier
+    démarrage lie le disque à la puce TPM, crée la clé de récupération (gardée
+    par OSIRIS) puis EFFACE cette phrase du disque. #}
+      name: lvm
+      sizing-policy: all
+      password: '{{ cle_provisoire }}'
+{% else %}
       name: direct
+{% endif %}
   identity:
     hostname: {{ machine.hostname }}
     username: {{ profile.default_user }}
@@ -36,6 +46,13 @@ autoinstall:
 {% if poste %}
     - ubuntu-desktop-minimal
 {% endif %}
+{% if chiffrer %}
+    # Sans systemd-cryptsetup et tpm2-tools, dracut construit un initramfs
+    # qui ne sait pas interroger la puce : le disque demanderait sa phrase.
+    - cryptsetup
+    - systemd-cryptsetup
+    - tpm2-tools
+{% endif %}
 {% for pkg in packages %}
     - {{ pkg }}
 {% endfor %}
@@ -62,5 +79,19 @@ autoinstall:
     # démarrage avant d'abandonner ; NetworkManager a le sien.
     - curtin in-target --target=/target -- systemctl disable systemd-networkd.service systemd-networkd-wait-online.service
     - curtin in-target --target=/target -- systemctl enable NetworkManager.service NetworkManager-wait-online.service
+{% endif %}
+{% if chiffrer %}
+    # La phrase provisoire devient un fichier de clé que l'initramfs trouve seul
+    # (/etc/cryptsetup-keys.d/<volume>.key) : le premier démarrage se fait sans
+    # saisie. Pas de « || true » : un échec ici doit faire échouer l'installation,
+    # sinon le PC resterait bloqué sur une demande de phrase que personne ne connaît.
+    - |
+      set -e
+      nom=$(awk '$1 !~ /^#/ && NF {print $1; exit}' /target/etc/crypttab)
+      [ -n "$nom" ]
+      install -d -m 700 /target/etc/cryptsetup-keys.d
+      ( umask 077; printf '%s' '{{ cle_provisoire }}' > "/target/etc/cryptsetup-keys.d/$nom.key" )
+      printf 'install_items+=" /etc/cryptsetup-keys.d/%s.key "\n' "$nom" > /target/etc/dracut.conf.d/90-osiris-cle-provisoire.conf
+      curtin in-target --target=/target -- dracut -f --regenerate-all
 {% endif %}
     - curl -sf -X POST '{{ status_url }}?status=deployed' || true

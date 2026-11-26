@@ -138,6 +138,19 @@ observable dans ce mode (carte virtio, pile réseau du firmware très lente) : u
 VM témoin SANS Secure Boot, montée pareil, n'y arrive pas non plus. La preuve
 complète reste à faire sur un vrai PC.
 
+## Puce TPM
+
+`TPM=1` ajoute une puce TPM 2.0 émulée (`swtpm`, paquets `swtpm swtpm-tools`),
+pour prouver le chiffrement d'un poste Ubuntu (LUKS lié à la puce, PIN). L'état de
+la puce vit dans `$TRAVAIL/tpm` ; avec `DISQUE_JETABLE=1` il repart de zéro à
+chaque démarrage, comme une machine neuve. La puce s'arrête avec la VM, mais un
+redémarrage de la VM (`mon.py system_reset`) la garde : c'est ce qui permet de
+tester la saisie du PIN au démarrage suivant.
+
+Le banc démarre sans Secure Boot : la liaison à la puce (PCR 7) y vaut « Secure
+Boot désactivé », valeur stable d'un démarrage à l'autre. Sur un vrai PC, elle
+vaudra l'état réel du Secure Boot.
+
 ## Fiche machine associée
 
 Le banc suppose une machine enregistrée dans OSIRIS avec la MAC et le numéro de

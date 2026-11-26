@@ -40,6 +40,10 @@ ISO=${ISO:-$TRAVAIL/osiris-winpe.iso}
 # n'a pas de pilote virtio : ce mode prouve la chaine de demarrage, pas un
 # deploiement complet.
 SECURE_BOOT=${SECURE_BOOT:-0}
+# 1 = puce TPM 2.0 emulee (swtpm), comme un PC du commerce : chiffrement LUKS
+# lie a la puce, BitLocker. Son etat vit dans $TRAVAIL/tpm ; il repart de zero
+# a chaque demarrage avec DISQUE_JETABLE=1 (une machine neuve n'a rien en puce).
+TPM=${TPM:-0}
 if [ "$SECURE_BOOT" = "1" ]; then
     OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.ms.fd
     OVMF_VARS=/usr/share/OVMF/OVMF_VARS_4M.ms.fd
@@ -80,6 +84,16 @@ demarrer() {
         secure="-global driver=cfi.pflash01,property=secure,value=on"
     fi
     [ "$DISQUE_JETABLE" = "1" ] && jetable=(-snapshot)
+    local tpm=""
+    if [ "$TPM" = "1" ]; then
+        command -v swtpm >/dev/null || { echo "swtpm absent : apt install swtpm swtpm-tools" >&2; exit 1; }
+        [ "$DISQUE_JETABLE" = "1" ] && rm -rf "$TRAVAIL/tpm"
+        mkdir -p "$TRAVAIL/tpm"
+        # --terminate : la puce s'arrete avec la VM (un redemarrage de la VM la garde).
+        swtpm socket --tpm2 --tpmstate dir="$TRAVAIL/tpm" \
+            --ctrl type=unixio,path="$TRAVAIL/tpm/sock" --terminate --daemon
+        tpm="-chardev socket,id=chrtpm,path=$TRAVAIL/tpm/sock -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0"
+    fi
     if [ "$PXE" = "1" ]; then
         amorce=""
     else
@@ -93,7 +107,7 @@ demarrer() {
         -drive if=pflash,format=raw,unit=1,file=$NVRAM \
         -drive file=$DISQUE,format=qcow2,if=none,id=hd0 \
         -device ahci,id=ahci -device ide-hd,drive=hd0,bus=ahci.0,bootindex=2 \
-        $amorce \
+        $amorce $tpm \
         -netdev tap,id=n0,ifname=$TAP,script=no,downscript=no \
         -device $carte,netdev=n0,mac=$MAC,bootindex=1 \
         -monitor unix:$MONITEUR,server,nowait -display none -vga std &"

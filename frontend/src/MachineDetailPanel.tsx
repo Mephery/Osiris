@@ -274,10 +274,13 @@ export function MachineDetailPanel({
             </div>
           )}
 
-          {/* ── BitLocker (admins uniquement) ── */}
-          {isAdmin && machine.os === 'windows' && (
+          {/* ── Chiffrement du disque (admins uniquement) : BitLocker, ou LUKS + TPM
+               sur un poste Ubuntu (mêmes champs, même route). ── */}
+          {isAdmin && (machine.os === 'windows' || machine.os === 'ubuntu') && (
             <div>
-              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">BitLocker</p>
+              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">
+                {machine.os === 'windows' ? 'BitLocker' : 'Chiffrement du disque (LUKS + TPM)'}
+              </p>
               {machine.has_bitlocker ? (
                 bitlocker ? (
                   <div className="space-y-1.5">
@@ -290,8 +293,8 @@ export function MachineDetailPanel({
                     )}
                     {bitlocker.key && (
                       <div className="flex items-center gap-2">
-                        <span className="text-[9px] text-slate-600 w-24 shrink-0">Cle 48 chiffres</span>
-                        <span className="font-mono text-[10px] text-slate-300 tracking-wider">{bitlocker.key}</span>
+                        <span className="text-[9px] text-slate-600 w-24 shrink-0">{machine.os === 'windows' ? 'Cle 48 chiffres' : 'Cle de recuperation'}</span>
+                        <span className="font-mono text-[10px] text-slate-300 tracking-wider break-all">{bitlocker.key}</span>
                         <button onClick={() => copy(bitlocker.key!, 'Cle')} className="osiris-btn text-[10px] px-2 py-0.5">Copier</button>
                       </div>
                     )}
