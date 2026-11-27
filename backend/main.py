@@ -747,11 +747,18 @@ _SEED_APPS_LINUX = [
      "linux_source": "deb",
      "linux_repo": "https://www.synaptics.com/sites/default/files/Ubuntu/pool/stable/main/all/synaptics-repository-keyring.deb",
      # Le .deb ne pose que le depot de Synaptics ; le pilote vient de ce depot.
-     # Son module noyau (evdi) a deja fait paniquer des noyaux recents : on dit
-     # s'il est construit pour CE noyau.
-     "linux_post_install": "apt-get update -qq && apt-get install -y displaylink-driver > /dev/null 2>&1\n"
-                           "if modinfo evdi > /dev/null 2>&1; then _log \"DisplayLink : module evdi construit pour $(uname -r)\"; "
-                           "else _log \"AVERTISSEMENT : module evdi absent pour $(uname -r)\"; fi"},
+     # Constate au banc le 27/11 (Ubuntu 26.04) : le pilote 6.4 ne compile plus
+     # evdi, il tire le module precompile d'Ubuntu, qui n'existe que pour le
+     # noyau OEM, installe au passage et mis PAR DEFAUT au prochain demarrage.
+     # evdi est alors charge des l'initramfs avec 4 ecrans virtuels : l'ecran du
+     # PIN (Plymouth) s'affiche dessus et se brouille. Il en est ecarte (charge
+     # apres, par modules-load.d) ; le controle vise le noyau du PROCHAIN
+     # demarrage, pas celui qui tourne pendant l'installation.
+     "linux_post_install": "printf 'omit_drivers+=\" evdi \"\\n' > /etc/dracut.conf.d/60-osiris-evdi-hors-initramfs.conf\n"
+                           "apt-get update -qq && apt-get install -y displaylink-driver > /dev/null 2>&1\n"
+                           "_noyau=$(basename \"$(readlink -f /boot/vmlinuz)\" | sed 's/^vmlinuz-//')\n"
+                           "if modinfo -k \"$_noyau\" evdi > /dev/null 2>&1; then _log \"DisplayLink : module evdi pret pour le noyau $_noyau\"; "
+                           "else _log \"ECHEC : DisplayLink sans module evdi pour le noyau $_noyau\"; fi"},
     {"name": "Agent GLPI", "apt_package": "glpi-agent", "category": "security", "icon": "🗂️",
      "linux_source": "deb",
      "linux_repo": "https://github.com/glpi-project/glpi-agent/releases/download/1.21/glpi-agent_1.21-1_all.deb",
