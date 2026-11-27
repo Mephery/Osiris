@@ -309,6 +309,23 @@ install -d -m 700 /var/lib/osiris/quarantaine
 install -d -m 700 /var/lib/osiris/dracut-tmp
 printf 'tmpdir="/var/lib/osiris/dracut-tmp"\n' > /etc/dracut.conf.d/90-osiris-tmpdir.conf
 
+# Demarrage graphique : le poste part de l'ISO Server, sans « quiet splash » ni
+# Plymouth dans l'initramfs ; le PIN du disque etait demande en mode texte au
+# milieu du defilement des messages (vrai PC, 27/11). Avec les deux : logo du
+# constructeur et case de saisie du PIN, clavier fr. Pris en compte a la
+# prochaine reconstruction de l'initramfs (chiffrement plus bas, sinon ici).
+printf 'add_dracutmodules+=" plymouth "\n' > /etc/dracut.conf.d/50-osiris-plymouth.conf
+sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"/' /etc/default/grub
+update-grub > /dev/null 2>&1 || _log "AVERTISSEMENT : update-grub en echec - demarrage en mode texte"
+{% if not chiffrer %}
+dracut -f --regenerate-all > /dev/null 2>&1 || _log "AVERTISSEMENT : initramfs non reconstruit - demarrage en mode texte"
+{% endif %}
+# Extinction : cups-browsed (decouverte d'imprimantes par mDNS, que le pare-feu
+# bloque de toute facon) faisait attendre jusqu'a 1 min 30 a chaque arret.
+mkdir -p /etc/systemd/system/cups-browsed.service.d
+printf '[Service]\nTimeoutStopSec=5s\n' > /etc/systemd/system/cups-browsed.service.d/osiris-arret.conf
+systemctl daemon-reload || true
+
 # La configuration est REAPPLIQUEE a chaque demarrage de clamd : une mise a jour
 # du paquet regenere clamd.conf et n'y garde qu'UN chemin par option (lu dans
 # son postinst) - l'analyse temps reel se reduirait alors a /home sans le dire.

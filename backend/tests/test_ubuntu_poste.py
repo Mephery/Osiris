@@ -599,3 +599,24 @@ def test_la_commande_de_jonction_avec_ou_reste_une_seule_commande(tmp_path):
         ligne = script[script.index("_jonction_sortie=$("):script.index("|| true", script.index("_jonction_sortie=$("))]
         assert "\\ " not in ligne.replace("\\\n", "")   # aucune barre suivie d'espace
     assert "--computer-ou='OU=Linux,DC=humans,DC=local' humans.local" in s2
+
+
+def test_le_poste_demarre_en_graphique_avec_la_case_du_pin():
+    """PIN demandé en mode texte au milieu des messages (vrai PC, 27/11)."""
+    s = main._firstboot_linux_content(
+        hostname="HCKLTEST01", mac="525400000001", ou="",
+        profile_ctx={"os": "ubuntu", "default_user": "osiris", "machine_type": "workstation",
+                     "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0, "join_domain": False,
+                     "set_root_password": True, "enable_bitlocker": True, "bitlocker_pin": True},
+        linux_apps=[], zabbix=None, osiris_url="http://osiris.test",
+        poste_physique=True, chiffrer=True)
+    assert 'add_dracutmodules+=" plymouth "' in s and 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"' in s
+    # La configuration précède la reconstruction de l'initramfs du chiffrement.
+    assert s.index("50-osiris-plymouth.conf") < s.index("if _dracut_out=$(dracut -f --regenerate-all")
+    assert "TimeoutStopSec=5s" in s
+
+
+def test_un_poste_non_chiffre_reconstruit_quand_meme_son_initramfs():
+    s = _firstboot_durci()
+    i = s.index("50-osiris-plymouth.conf")
+    assert "dracut -f --regenerate-all" in s[i:i + 900]
