@@ -629,9 +629,32 @@ if realm list 2>/dev/null | grep -q "{{ profile.domain }}"; then
     # Creation automatique du dossier home au premier login
     echo "session optional pam_mkhomedir.so skel=/etc/skel umask=0077" >> /etc/pam.d/common-session
 
+{% if poste_physique %}
+    # Poste : AUCUN compte du domaine n'a sudo d'office, pas meme les Domain
+    # Admins. Seul le groupe AD declare sur le domaine dans OSIRIS l'obtient,
+    # AVEC mot de passe : on y place quelqu'un le temps d'une intervention, et
+    # le retirer du groupe retire le droit (apres expiration du cache sssd).
+    rm -f /etc/sudoers.d/domain-admins
+{% if profile.linux_sudo_group | default('') %}
+    printf '%%%s ALL=(ALL:ALL) ALL\n' {{ profile.linux_sudo_group | bash_squote }} \
+        > /etc/sudoers.d/.20-osiris-groupe-sudo
+    chmod 440 /etc/sudoers.d/.20-osiris-groupe-sudo
+    if visudo -cf /etc/sudoers.d/.20-osiris-groupe-sudo > /dev/null 2>&1; then
+        mv /etc/sudoers.d/.20-osiris-groupe-sudo /etc/sudoers.d/20-osiris-groupe-sudo
+        _log "Sudo (avec mot de passe) reserve au groupe AD {{ profile.linux_sudo_group }}"
+    else
+        rm -f /etc/sudoers.d/.20-osiris-groupe-sudo
+        _log "ECHEC : regle sudo du groupe {{ profile.linux_sudo_group }} refusee par visudo"
+    fi
+{% else %}
+    rm -f /etc/sudoers.d/20-osiris-groupe-sudo
+    _log "Aucun groupe sudo AD declare sur le domaine : sudo reserve a l'administrateur local"
+{% endif %}
+{% else %}
     # Domain Admins en sudo sans mot de passe
     echo '%domain\ admins ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/domain-admins
     chmod 440 /etc/sudoers.d/domain-admins
+{% endif %}
 
     systemctl restart sssd
 
@@ -1595,8 +1618,19 @@ _membres_sudo=$(getent group sudo | cut -d: -f4) || true
 [ -z "$_membres_sudo" ] || _adm_manques="$_adm_manques groupe sudo non vide ($_membres_sudo),"
 grep -qsE '^[[:space:]]*AutomaticLoginEnable[[:space:]]*=[[:space:]]*[Tt]rue' /etc/gdm3/custom.conf \
     && _adm_manques="$_adm_manques connexion automatique active,"
+_adm_detail="$_adm : mot de passe unique conserve par OSIRIS, sudo avec mot de passe ; aucun sudo sans mot de passe"
+{% if profile.join_domain and profile.linux_sudo_group | default('') %}
+# Groupe sudo AD : verifie seulement si la jonction a reussi (son echec a deja
+# son propre test, inutile de le compter deux fois).
+if realm list 2>/dev/null | grep -q "{{ profile.domain }}"; then
+    grep -qxF {{ ('%' ~ profile.linux_sudo_group ~ ' ALL=(ALL:ALL) ALL') | bash_squote }} \
+            /etc/sudoers.d/20-osiris-groupe-sudo 2>/dev/null \
+        && _adm_detail="$_adm_detail ; domaine : sudo reserve au groupe {{ profile.linux_sudo_group }}" \
+        || _adm_manques="$_adm_manques regle sudo du groupe AD {{ profile.linux_sudo_group }} absente,"
+fi
+{% endif %}
 if [ -z "$_adm_manques" ]; then
-    _add_test "Administrateur local et sudo" true "$_adm : mot de passe unique conserve par OSIRIS, sudo avec mot de passe ; aucun sudo sans mot de passe"
+    _add_test "Administrateur local et sudo" true "$_adm_detail"
 else
     _add_test "Administrateur local et sudo" false "${_adm_manques%,}"
     _non_conforme "administrateur local ou droits sudo non conformes"

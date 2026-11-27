@@ -265,7 +265,7 @@ export default function App() {
   const [showSettingsModal, setShowSettingsModal] = useState(false)
 
   // Domaines AD par organisation
-  const EMPTY_DOMAIN_CONFIG = { organization_id: 0, name: '', domain: '', join_user: '', join_password: '', default_ou: '', wifi_ssid: '', wifi_password: '' }
+  const EMPTY_DOMAIN_CONFIG = { organization_id: 0, name: '', domain: '', join_user: '', join_password: '', default_ou: '', wifi_ssid: '', wifi_password: '', linux_sudo_group: '' }
   const [domainConfigs, setDomainConfigs] = useState<DomainConfig[]>([])
   const [newDomainConfig, setNewDomainConfig] = useState(EMPTY_DOMAIN_CONFIG)
   // id de la config AD en cours d'édition (null = mode création)
@@ -277,7 +277,7 @@ export default function App() {
     setNewDomainConfig({
       organization_id: dc.organization_id, name: dc.name ?? '', domain: dc.domain ?? '',
       join_user: dc.join_user ?? '', join_password: '', default_ou: dc.default_ou ?? '',
-      wifi_ssid: dc.wifi_ssid ?? '', wifi_password: '',
+      wifi_ssid: dc.wifi_ssid ?? '', wifi_password: '', linux_sudo_group: dc.linux_sudo_group ?? '',
     })
   }
 
@@ -291,6 +291,7 @@ export default function App() {
       const body: Record<string, string> = {
         name: newDomainConfig.name, domain: newDomainConfig.domain, join_user: newDomainConfig.join_user,
         default_ou: newDomainConfig.default_ou, wifi_ssid: newDomainConfig.wifi_ssid,
+        linux_sudo_group: newDomainConfig.linux_sudo_group,
       }
       if (newDomainConfig.join_password) body.join_password = newDomainConfig.join_password
       if (newDomainConfig.wifi_password) body.wifi_password = newDomainConfig.wifi_password
@@ -1206,6 +1207,7 @@ export default function App() {
                       {dc.join_user && <span className="text-slate-600 ml-2">({dc.join_user})</span>}
                       {dc.default_ou && <span className="text-slate-700 ml-2 font-mono text-[9px]">{dc.default_ou}</span>}
                       {dc.wifi_ssid && <span className="text-slate-700 ml-2 font-mono text-[9px]">WiFi {dc.wifi_ssid}</span>}
+                      {dc.linux_sudo_group && <span className="text-slate-700 ml-2 font-mono text-[9px]">sudo Linux {dc.linux_sudo_group}</span>}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button onClick={() => startEditDomainConfig(dc)} className="osiris-action-btn" title="Modifier"><IcoPencil /></button>
@@ -1230,6 +1232,7 @@ export default function App() {
               <input placeholder="OU par defaut (optionnel)" value={newDomainConfig.default_ou} onChange={e => setNewDomainConfig({...newDomainConfig, default_ou: e.target.value})} className="osiris-input text-xs font-mono" />
               <input placeholder="SSID WiFi (optionnel)" value={newDomainConfig.wifi_ssid} onChange={e => setNewDomainConfig({...newDomainConfig, wifi_ssid: e.target.value})} className="osiris-input text-xs font-mono" />
               <input type="password" placeholder={editingDcId !== null ? 'Mot de passe WiFi (inchangé)' : 'Mot de passe WiFi'} value={newDomainConfig.wifi_password} onChange={e => setNewDomainConfig({...newDomainConfig, wifi_password: e.target.value})} className="osiris-input text-xs font-mono" />
+              <input placeholder="Groupe AD sudo sur postes Linux (vide = aucun)" title="Seul ce groupe AD aura sudo (avec mot de passe) sur les postes Ubuntu joints. Vide : personne du domaine, pas même les Domain Admins." value={newDomainConfig.linux_sudo_group} onChange={e => setNewDomainConfig({...newDomainConfig, linux_sudo_group: e.target.value})} className="osiris-input text-xs font-mono" />
               <div className={`flex gap-2 col-span-2 ${editingDcId !== null ? 'sm:col-span-3' : 'sm:col-span-1'}`}>
                 <button onClick={submitDomainConfig} className="osiris-btn text-xs flex-1">{editingDcId !== null ? 'Enregistrer' : 'Ajouter'}</button>
                 {editingDcId !== null && (

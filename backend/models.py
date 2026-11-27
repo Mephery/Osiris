@@ -77,6 +77,9 @@ class DomainConfig(SQLModel, table=True):
     default_ou: str = Field(default="")   # OU par defaut pour les machines
     wifi_ssid: str = Field(default="")    # SSID WiFi pousse aux machines qui joignent ce domaine
     wifi_password: str = Field(default="")  # mot de passe WiFi chiffre Fernet
+    # Groupe AD qui recoit sudo (AVEC mot de passe) sur les postes Linux joints.
+    # Vide = aucun compte du domaine n'a sudo.
+    linux_sudo_group: str = Field(default="")
 
 
 class VpnTunnel(SQLModel, table=True):

@@ -483,3 +483,74 @@ def test_le_script_de_rotation_rendu_est_du_bash_valide(tmp_path):
     script = s.split("cat >> /usr/local/sbin/osiris-rotation-admin <<'OSIRIS_ROT'")[1].split("\nOSIRIS_ROT")[0]
     f = tmp_path / "rot.sh"; f.write_text("#!/bin/bash\n" + script)
     assert subprocess.run(["bash", "-n", str(f)]).returncode == 0
+
+
+# ── Sudo par groupe AD (27/11 : « sudo est un droit temporaire affecté ») ────
+
+_JOINT = dict(join_domain=True, domain="humans.local",
+              domain_join_user="j", domain_join_password="p")
+
+
+def _bloc_jonction(script: str) -> str:
+    return script.split("Jonction AD reussie")[1].split("systemctl restart sssd")[0]
+
+
+def test_sur_un_poste_les_domain_admins_n_ont_pas_sudo():
+    bloc = _bloc_jonction(_firstboot_durci(**_JOINT, linux_sudo_group="hc-g-sudo"))
+    assert "domain\\ admins" not in bloc and "NOPASSWD" not in bloc
+    assert "rm -f /etc/sudoers.d/domain-admins" in bloc
+
+
+def test_seul_le_groupe_declare_recoit_sudo_avec_mot_de_passe_valide_par_visudo():
+    bloc = _bloc_jonction(_firstboot_durci(**_JOINT, linux_sudo_group="hc-g-sudo"))
+    assert "printf '%%%s ALL=(ALL:ALL) ALL\\n' 'hc-g-sudo'" in bloc
+    assert bloc.index("visudo -cf") < bloc.index("mv /etc/sudoers.d/.20-osiris-groupe-sudo")
+
+
+def test_sans_groupe_declare_personne_du_domaine_n_a_sudo():
+    bloc = _bloc_jonction(_firstboot_durci(**_JOINT))
+    assert "rm -f /etc/sudoers.d/20-osiris-groupe-sudo" in bloc
+    assert "ALL=(ALL" not in bloc
+
+
+def test_le_rapport_verifie_la_regle_du_groupe():
+    s = _firstboot_durci(**_JOINT, linux_sudo_group="hc-g-sudo")
+    assert "'%hc-g-sudo ALL=(ALL:ALL) ALL'" in s
+    assert "regle sudo du groupe AD hc-g-sudo absente" in s
+
+
+def test_un_serveur_joint_garde_les_domain_admins():
+    """Hors poste, rien ne change : on n'a pas statué sur les serveurs."""
+    bloc = _bloc_jonction(_firstboot_poste(**_JOINT, linux_sudo_group="hc-g-sudo"))
+    assert "%domain\\ admins ALL=(ALL) NOPASSWD:ALL" in bloc
+
+
+def test_le_rendu_du_poste_joint_est_du_bash_valide(tmp_path):
+    f = tmp_path / "fb.sh"
+    f.write_text(_firstboot_durci(**_JOINT, linux_sudo_group="hc-g-sudo", laps_rotation_days=30))
+    assert subprocess.run(["bash", "-n", str(f)]).returncode == 0
+
+
+@pytest.mark.parametrize("nom,ok", [
+    ("HC-G-SUDO", "hc-g-sudo"), ("", ""), ("a b", None), ("x;rm", None),
+    ("%admins", None), ("g\nALL ALL=(ALL) NOPASSWD:ALL", None),
+])
+def test_le_nom_du_groupe_ne_peut_rien_injecter_dans_sudoers(nom, ok):
+    if ok is None:
+        with pytest.raises(main.HTTPException):
+            main._groupe_sudo_valide(nom)
+    else:
+        assert main._groupe_sudo_valide(nom) == ok
+
+
+def test_le_groupe_sudo_du_domaine_arrive_dans_le_script(client):
+    from sqlmodel import Session
+    from models import DomainConfig
+    with Session(main.engine) as s:
+        dc = DomainConfig(organization_id=1, name="d", domain="humans.local",
+                          linux_sudo_group="hc-g-sudo")
+        s.add(dc); s.commit(); s.refresh(dc)
+        p = Profile(name="poste", os="ubuntu", machine_type="workstation",
+                    join_domain=True, domain_config_id=dc.id)
+        s.add(p); s.commit(); s.refresh(p)
+        assert main._profile_for_template(p, s)["linux_sudo_group"] == "hc-g-sudo"

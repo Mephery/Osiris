@@ -6,7 +6,7 @@ import type { DomainConfig, Organization } from './types'
 
 const fiche = (champs: Partial<DomainConfig>): DomainConfig => ({
   id: 1, organization_id: 7, name: 'Fiche', domain: 'client.local', join_user: '',
-  default_ou: '', wifi_ssid: '', has_wifi_password: false, ...champs,
+  default_ou: '', wifi_ssid: '', has_wifi_password: false, linux_sudo_group: '', ...champs,
 })
 const orgs = [{ id: 7, name: 'Plénitude' }] as Organization[]
 

@@ -968,6 +968,7 @@ class DomainConfigCreate(SQLModel):
     default_ou: str = ""
     wifi_ssid: str = ""
     wifi_password: str = ""
+    linux_sudo_group: str = ""
 
 class DomainConfigPatch(SQLModel):
     name: Optional[str] = None
@@ -977,6 +978,20 @@ class DomainConfigPatch(SQLModel):
     default_ou: Optional[str] = None
     wifi_ssid: Optional[str] = None
     wifi_password: Optional[str] = None
+    linux_sudo_group: Optional[str] = None
+
+def _groupe_sudo_valide(nom: str) -> str:
+    """Nom de groupe AD pour sudoers, en minuscules (sssd les rend ainsi).
+
+    Le nom finit dans /etc/sudoers.d : seul un nom simple est accepte, sinon un
+    caractere special y ecrirait une autre regle (ou casserait sudo).
+    """
+    nom = (nom or "").strip().lower()
+    if nom and not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", nom):
+        raise HTTPException(status_code=422, detail=(
+            "Groupe sudo Linux : lettres, chiffres, point, tiret ou souligne uniquement "
+            "(nom du groupe AD sans domaine, ex. hc-g-sudo)"))
+    return nom
 
 @app.get("/domain-configs", dependencies=[Depends(get_current_user)])
 def get_domain_configs(org_id: Optional[int] = None):
@@ -990,6 +1005,7 @@ def get_domain_configs(org_id: Optional[int] = None):
                 "id": c.id, "organization_id": c.organization_id, "name": c.name,
                 "domain": c.domain, "join_user": c.join_user, "default_ou": c.default_ou,
                 "wifi_ssid": c.wifi_ssid, "has_wifi_password": bool(c.wifi_password),
+                "linux_sudo_group": c.linux_sudo_group,
                 # join_password / wifi_password jamais retournes en clair
             }
             for c in configs
@@ -1007,6 +1023,7 @@ def create_domain_config(data: DomainConfigCreate, current_user: User = Depends(
             default_ou=data.default_ou,
             wifi_ssid=data.wifi_ssid,
             wifi_password=encrypt(data.wifi_password) if data.wifi_password else "",
+            linux_sudo_group=_groupe_sudo_valide(data.linux_sudo_group),
         )
         session.add(cfg)
         session.commit()
@@ -1025,6 +1042,8 @@ def update_domain_config(cfg_id: int, data: DomainConfigPatch, current_user: Use
         if data.join_password is not None: cfg.join_password = encrypt(data.join_password) if data.join_password else ""
         if data.default_ou is not None: cfg.default_ou = data.default_ou
         if data.wifi_ssid is not None: cfg.wifi_ssid = data.wifi_ssid
+        if data.linux_sudo_group is not None:
+            cfg.linux_sudo_group = _groupe_sudo_valide(data.linux_sudo_group)
         if data.wifi_password is not None and data.wifi_password != "":
             cfg.wifi_password = encrypt(data.wifi_password)
         session.add(cfg)
@@ -1845,6 +1864,7 @@ def _profile_for_template(p: Profile, session: Session | None = None) -> dict:
     # (profil a domaine inline) via correspondance sur le nom de domaine resolu.
     wifi_ssid = ""
     wifi_password = ""
+    linux_sudo_group = ""
     if session:
         dc_wifi = session.get(DomainConfig, p.domain_config_id) if p.domain_config_id else None
         if not dc_wifi and domain:
@@ -1852,6 +1872,7 @@ def _profile_for_template(p: Profile, session: Session | None = None) -> dict:
         if dc_wifi:
             wifi_ssid = dc_wifi.wifi_ssid
             wifi_password = decrypt(dc_wifi.wifi_password or "")
+            linux_sudo_group = dc_wifi.linux_sudo_group or ""
     return {
         "locale": p.locale, "keyboard": p.keyboard, "timezone": p.timezone,
         "default_user": p.default_user, "extra_packages": p.extra_packages,
@@ -1870,6 +1891,7 @@ def _profile_for_template(p: Profile, session: Session | None = None) -> dict:
         "app_ids": p.app_ids or "",
         "domain_config_id": p.domain_config_id,
         "wifi_ssid": wifi_ssid,
+        "linux_sudo_group": linux_sudo_group,
         "wifi_password": wifi_password,
         "machine_type": p.machine_type or "workstation",
         "ssh_authorized_keys": p.ssh_authorized_keys or "",

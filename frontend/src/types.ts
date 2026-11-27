@@ -44,6 +44,7 @@ export interface DomainConfig {
   default_ou: string;
   wifi_ssid: string;
   has_wifi_password: boolean;
+  linux_sudo_group: string;
 }
 
 export interface SmokeTest {
