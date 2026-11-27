@@ -2701,7 +2701,10 @@ def get_boot_script(request: Request, background_tasks: BackgroundTasks,
             # Sans risque : si le série ne correspond à rien, le script de secours
             # refuse et ne touche pas au disque.
             pending = session.exec(
-                select(Machine).where(Machine.status == "pending", Machine.hw_serial != "")
+                # Windows seulement : ce repli démarre WinPE, qui ne sait installer
+                # que Windows.
+                select(Machine).where(Machine.status == "pending", Machine.hw_serial != "",
+                                      Machine.os == "windows")
             ).first()
             win_img = session.exec(
                 select(OsImage)
@@ -4953,6 +4956,26 @@ def _build_winpe_script(mac: str) -> Response:
                     "echo [OSIRIS] Le disque n'a PAS ete modifie.\r\n"
                     "echo [OSIRIS] Pour la reinstaller : bouton Redeployer dans OSIRIS,\r\n"
                     "echo [OSIRIS] qui repasse la fiche en attente, puis redemarrer en PXE.\r\n"
+                    "pause\r\nexit /b 1"
+                ),
+                media_type="text/plain",
+            )
+        # Garde-fou de système : WinPE n'installe que Windows. Une fiche Linux
+        # peut l'atteindre par le repli « numéro de série » (MAC mal saisie sur la
+        # fiche : vu le 27/11, un poste Ubuntu a reçu Windows). On refuse, sans
+        # toucher au disque, et on dit pourquoi sur la fiche et à l'écran.
+        if (machine.os or "").lower() != "windows":
+            _append_log_line(session, mac, machine.deploy_log_run, _stamp(
+                f"REFUS : WinPE a démarré mais la fiche est en {machine.os} — "
+                "rien n'a été écrit sur le disque. Cause probable : la MAC de la "
+                "fiche n'est pas celle que le PC présente au réseau (le PC a été "
+                "reconnu par son numéro de série). Vérifier la MAC puis relancer."))
+            session.commit()
+            return Response(
+                content=(
+                    f"echo [OSIRIS] {machine.hostname} est une fiche {machine.os}, pas Windows - DEPLOIEMENT REFUSE.\r\n"
+                    "echo [OSIRIS] Le disque n'a PAS ete modifie.\r\n"
+                    "echo [OSIRIS] Verifier la MAC de la fiche dans OSIRIS puis redemarrer en PXE.\r\n"
                     "pause\r\nexit /b 1"
                 ),
                 media_type="text/plain",

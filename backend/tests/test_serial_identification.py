@@ -110,3 +110,38 @@ def test_boot_mac_inconnue_boot_local_si_pending_sans_serial(client):
     r = client.get("/boot", params={"mac": "00:e0:4c:68:06:36"})
     assert r.status_code == 200
     assert "wimboot" not in r.text
+
+
+# ── Fiche Linux atteinte par le repli (27/11 : Ubuntu a reçu Windows) ──────────
+
+def _machine_ubuntu(mac="10e7c66ccc68", serial="5CGTEST"):
+    with Session(engine) as s:
+        p = Profile(name="P-Ubu", os="ubuntu", machine_type="workstation")
+        s.add(p); s.commit(); s.refresh(p)
+        s.add(Machine(mac=mac, hostname="HCKLTEST", client="Acme", os="ubuntu",
+                      hw_serial=serial, status="pending", profile_id=p.id))
+        s.commit()
+
+
+def test_mac_mal_saisie_sur_une_fiche_ubuntu_ne_demarre_pas_winpe(client):
+    """MAC de la fiche fausse d'un chiffre : le repli « numéro de série » ne
+    vaut que pour Windows, le PC repart sur son disque."""
+    _windows_image()
+    _machine_ubuntu()
+    r = client.get("/boot", params={"mac": "10:e7:c6:6c:cc:66"})
+    assert "wimboot" not in r.text and "Machine inconnue" in r.text
+
+
+def test_winpe_refuse_une_fiche_qui_n_est_pas_windows(client):
+    """Même si WinPE démarre (autre fiche Windows en attente), il ne doit pas
+    installer Windows sur la fiche Ubuntu retrouvée par son série."""
+    _windows_image()
+    _machine_ubuntu(serial="5CGTEST")
+    r = client.get("/winpe-auto", params={"serial": "5CGTEST"})
+    assert "DEPLOIEMENT REFUSE" in r.text and "ubuntu" in r.text
+    assert "diskpart" not in r.text.lower() and "dism" not in r.text.lower()
+    with Session(engine) as s:
+        from sqlmodel import select
+        from models import DeployLogLine
+        lignes = [l.line for l in s.exec(select(DeployLogLine).where(DeployLogLine.mac == "10e7c66ccc68")).all()]
+    assert any("REFUS" in l and "MAC" in l for l in lignes)
