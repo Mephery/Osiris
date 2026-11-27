@@ -45,6 +45,7 @@ export interface DomainConfig {
   wifi_ssid: string;
   has_wifi_password: boolean;
   linux_sudo_group: string;
+  linux_docker_group: string;
 }
 
 export interface SmokeTest {
@@ -253,6 +254,12 @@ export interface Application {
   installer_file?: string;
   /** Script bash exécuté après l'apt-get install de ce paquet, au premier démarrage. */
   linux_post_install?: string;
+  /** Source Linux : apt | depot | deb | snap | utilisateur. */
+  linux_source?: string;
+  linux_repo?: string;
+  linux_repo_key?: string;
+  snap_classic?: boolean;
+  linux_user_script?: string;
   /** Licence fournie par l'organisation de la machine (WithSecure). */
   licence_org?: boolean;
 }

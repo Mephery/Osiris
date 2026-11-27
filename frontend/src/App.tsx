@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
+import { EditeurLinux } from './CatalogueLinux'
+import { libelleSourceLinux } from './sourcesLinux'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Toaster, toast } from 'sonner'
 import './App.css'
@@ -265,7 +267,7 @@ export default function App() {
   const [showSettingsModal, setShowSettingsModal] = useState(false)
 
   // Domaines AD par organisation
-  const EMPTY_DOMAIN_CONFIG = { organization_id: 0, name: '', domain: '', join_user: '', join_password: '', default_ou: '', wifi_ssid: '', wifi_password: '', linux_sudo_group: '' }
+  const EMPTY_DOMAIN_CONFIG = { organization_id: 0, name: '', domain: '', join_user: '', join_password: '', default_ou: '', wifi_ssid: '', wifi_password: '', linux_sudo_group: '', linux_docker_group: '' }
   const [domainConfigs, setDomainConfigs] = useState<DomainConfig[]>([])
   const [newDomainConfig, setNewDomainConfig] = useState(EMPTY_DOMAIN_CONFIG)
   // id de la config AD en cours d'édition (null = mode création)
@@ -277,7 +279,7 @@ export default function App() {
     setNewDomainConfig({
       organization_id: dc.organization_id, name: dc.name ?? '', domain: dc.domain ?? '',
       join_user: dc.join_user ?? '', join_password: '', default_ou: dc.default_ou ?? '',
-      wifi_ssid: dc.wifi_ssid ?? '', wifi_password: '', linux_sudo_group: dc.linux_sudo_group ?? '',
+      wifi_ssid: dc.wifi_ssid ?? '', wifi_password: '', linux_sudo_group: dc.linux_sudo_group ?? '', linux_docker_group: dc.linux_docker_group ?? '',
     })
   }
 
@@ -291,7 +293,7 @@ export default function App() {
       const body: Record<string, string> = {
         name: newDomainConfig.name, domain: newDomainConfig.domain, join_user: newDomainConfig.join_user,
         default_ou: newDomainConfig.default_ou, wifi_ssid: newDomainConfig.wifi_ssid,
-        linux_sudo_group: newDomainConfig.linux_sudo_group,
+        linux_sudo_group: newDomainConfig.linux_sudo_group, linux_docker_group: newDomainConfig.linux_docker_group,
       }
       if (newDomainConfig.join_password) body.join_password = newDomainConfig.join_password
       if (newDomainConfig.wifi_password) body.wifi_password = newDomainConfig.wifi_password
@@ -1048,29 +1050,19 @@ export default function App() {
                       <div className="flex items-center gap-3 flex-shrink-0">
                         <span className="font-mono text-[10px] text-slate-600 truncate max-w-[140px]">{a.winget_id || a.apt_package}</span>
                         {a.apt_package && (
-                          <button
-                            onClick={() => setEditingAppScript(editingAppScript === a.id ? null : a.id)}
-                            className="osiris-action-btn"
-                            title="Script de post-installation Linux">
-                            {a.linux_post_install ? '🐧✓' : '🐧'}
-                          </button>
+                          <span className="text-[10px] text-slate-600 flex-shrink-0">{libelleSourceLinux(a.linux_source)}</span>
                         )}
+                        <button
+                          onClick={() => setEditingAppScript(editingAppScript === a.id ? null : a.id)}
+                          className="osiris-action-btn"
+                          title="Installation Linux">
+                          {a.apt_package ? '🐧✓' : '🐧'}
+                        </button>
                         <button onClick={() => handleDeleteApp(a.id)} className="osiris-action-btn osiris-action-btn--danger" title="Supprimer"><IcoX /></button>
                       </div>
                     </div>
                     {editingAppScript === a.id && (
-                      <div className="space-y-1 pb-2">
-                        <p className="text-[10px] text-slate-600 leading-relaxed">
-                          Script bash exécuté en root juste après <span className="font-mono">apt-get install {a.apt_package}</span>,
-                          au premier démarrage. Sert à configurer le paquet (fichier de conf, activation de service…).
-                        </p>
-                        <textarea
-                          rows={5}
-                          placeholder={"# ex :\nsed -i 's/^#Port/Port/' /etc/exemple.conf\nsystemctl restart exemple"}
-                          defaultValue={a.linux_post_install ?? ''}
-                          onBlur={e => { if (e.target.value !== (a.linux_post_install ?? '')) handlePatchApp(a.id, { linux_post_install: e.target.value }) }}
-                          className="osiris-input text-[10px] font-mono w-full" />
-                      </div>
+                      <EditeurLinux app={a} onSave={patch => handlePatchApp(a.id, patch)} />
                     )}
                   </li>
                 ))}
@@ -1082,7 +1074,7 @@ export default function App() {
                   <input placeholder="Icône (emoji)" value={newAppIcon} onChange={e => setNewAppIcon(e.target.value)} className="osiris-input text-xs w-20 flex-shrink-0 text-center" />
                 </div>
                 <input placeholder="ID winget (ex: Google.Chrome)" value={newAppWingetId} onChange={e => setNewAppWingetId(e.target.value)} className="osiris-input text-xs w-full font-mono" />
-                <input placeholder="Paquet apt (ex: chromium)" value={newAppAptPackage} onChange={e => setNewAppAptPackage(e.target.value)} className="osiris-input text-xs w-full font-mono" />
+                <input placeholder="Paquet(s) Ubuntu (ex: chromium) — autres sources : 🐧 après création" value={newAppAptPackage} onChange={e => setNewAppAptPackage(e.target.value)} className="osiris-input text-xs w-full font-mono" />
                 <div className="flex gap-2">
                   <select value={newAppCategory} onChange={e => setNewAppCategory(e.target.value)} className="osiris-input text-xs flex-1">
                     <option value="tools">Outils</option>
@@ -1208,6 +1200,7 @@ export default function App() {
                       {dc.default_ou && <span className="text-slate-700 ml-2 font-mono text-[9px]">{dc.default_ou}</span>}
                       {dc.wifi_ssid && <span className="text-slate-700 ml-2 font-mono text-[9px]">WiFi {dc.wifi_ssid}</span>}
                       {dc.linux_sudo_group && <span className="text-slate-700 ml-2 font-mono text-[9px]">sudo Linux {dc.linux_sudo_group}</span>}
+                      {dc.linux_docker_group && <span className="text-slate-700 ml-2 font-mono text-[9px]">Docker {dc.linux_docker_group}</span>}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button onClick={() => startEditDomainConfig(dc)} className="osiris-action-btn" title="Modifier"><IcoPencil /></button>
@@ -1233,6 +1226,7 @@ export default function App() {
               <input placeholder="SSID WiFi (optionnel)" value={newDomainConfig.wifi_ssid} onChange={e => setNewDomainConfig({...newDomainConfig, wifi_ssid: e.target.value})} className="osiris-input text-xs font-mono" />
               <input type="password" placeholder={editingDcId !== null ? 'Mot de passe WiFi (inchangé)' : 'Mot de passe WiFi'} value={newDomainConfig.wifi_password} onChange={e => setNewDomainConfig({...newDomainConfig, wifi_password: e.target.value})} className="osiris-input text-xs font-mono" />
               <input placeholder="Groupe AD sudo sur postes Linux (vide = aucun)" title="Seul ce groupe AD aura sudo (avec mot de passe) sur les postes Ubuntu joints. Vide : personne du domaine, pas même les Domain Admins." value={newDomainConfig.linux_sudo_group} onChange={e => setNewDomainConfig({...newDomainConfig, linux_sudo_group: e.target.value})} className="osiris-input text-xs font-mono" />
+              <input placeholder="Groupe AD Docker sur postes Linux (vide = root seul)" title="Accès à Docker = root sur la machine : dérogation. Seul ce groupe AD pourra utiliser Docker sur les postes Ubuntu joints." value={newDomainConfig.linux_docker_group} onChange={e => setNewDomainConfig({...newDomainConfig, linux_docker_group: e.target.value})} className="osiris-input text-xs font-mono" />
               <div className={`flex gap-2 col-span-2 ${editingDcId !== null ? 'sm:col-span-3' : 'sm:col-span-1'}`}>
                 <button onClick={submitDomainConfig} className="osiris-btn text-xs flex-1">{editingDcId !== null ? 'Enregistrer' : 'Ajouter'}</button>
                 {editingDcId !== null && (

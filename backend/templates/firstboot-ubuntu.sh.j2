@@ -253,32 +253,156 @@ _log "TeamViewer configure - ID : $(teamviewer info 2>/dev/null | grep 'TeamView
 {% endif %}
 
 {% if linux_apps %}
-_log "Installation des applications via apt..."
+# ── Logiciels du catalogue ────────────────────────────────────────────────────
+# Quatre sources (application.linux_source) : depots Ubuntu, depot de l'editeur
+# (cle + ligne « deb », ou PPA), paquet .deb, snap ; plus les outils installes
+# a la premiere connexion de chaque personne. Ordre : depots d'abord, UNE mise a
+# jour des index, puis les installations. Chaque echec est DIT et n'arrete pas
+# le deploiement (le reste de la configuration vaut d'etre applique).
+_log "Logiciels du catalogue : preparation des depots..."
+install -d -m 755 /etc/apt/keyrings
+{% for app in linux_apps if app.linux_source == 'depot' %}
+{% if app.linux_repo.startswith('ppa:') %}
+add-apt-repository -y -n {{ app.linux_repo | bash_squote }} > /dev/null 2>&1 \
+    || _log "ECHEC : depot {{ app.linux_repo }} ({{ app.name }}) non ajoute"
+{% else %}
+{# Un depot = une adresse : deux applications du meme depot (Chrome stable et
+   Canary) partagent cle et fichier. Deux trousseaux differents pour une meme
+   adresse font echouer TOUT apt (« Conflicting values set for Signed-By »). #}
+{% set hote = app.linux_repo.split('https://', 1)[1].split('/', 1)[0] %}
+_cle=/etc/apt/keyrings/osiris-{{ hote }}.gpg
+if [ -s "$_cle" ]; then
+    :   # deja pose par une autre application du meme depot
+elif curl -fsSL -m 60 {{ app.linux_repo_key | bash_squote }} -o /tmp/osiris-cle; then
+    # Cle « armee » (texte) ou deja binaire : apt n'accepte que le binaire ici.
+    if grep -q 'BEGIN PGP' /tmp/osiris-cle; then
+        gpg --dearmor --yes -o "$_cle" /tmp/osiris-cle
+    else
+        install -m 644 /tmp/osiris-cle "$_cle"
+    fi
+    chmod 644 "$_cle"
+else
+    _log "ECHEC : cle du depot de {{ app.name }} injoignable"
+fi
+rm -f /tmp/osiris-cle
+if [ -s "$_cle" ]; then
+    # {codename} : nom de la version d'Ubuntu (resolute...), lu sur le poste.
+    printf '%s\n' {{ app.linux_repo | replace('{cle}', '/etc/apt/keyrings/osiris-' ~ hote ~ '.gpg') | bash_squote }} \
+        | sed "s/{codename}/$(. /etc/os-release; echo "$VERSION_CODENAME")/g" \
+        > /etc/apt/sources.list.d/osiris-{{ hote }}.list
+fi
+{% endif %}
+{% endfor %}
 # Non fatal, et DIT. Un VLAN serveur qui ne sort pas est la norme, pas une panne :
-# les depots sont alors injoignables, et ce qui suit se debrouille avec ce qui est
-# deja present (souvent grave dans le gabarit, sinon servi par OSIRIS). Laisser
-# cette commande nue faisait declencher le piege ERR et marquait en echec un
-# deploiement par ailleurs parfaitement reussi — constate le 17/09.
+# les depots sont alors injoignables et ce qui suit fait avec le cache local.
+# Laisser cette commande nue declenchait le piege ERR et marquait en echec un
+# deploiement par ailleurs reussi (17/09).
 _apt_update || _log "AVERTISSEMENT : depots injoignables - on poursuit avec le cache local"
-{% for app in linux_apps %}
-# Le compte rendu suit le RESULTAT. Annoncer « Installe » sans regarder faisait
-# dire a OSIRIS qu'un paquet etait pose sur une machine ou apt venait d'echouer,
-# faute de route vers les depots — un mensonge que rien ne rattrapait, puisque le
-# smoke test cense le verifier ne s'executait jamais (voir plus bas). Un echec
-# n'interrompt pas le deploiement, le reste de la configuration vaut d'etre
-# applique, mais il se voit.
+
+# Le compte rendu suit le RESULTAT : annoncer « Installe » sans regarder a deja
+# fait mentir OSIRIS (paquet « pose » ou apt venait d'echouer).
+{% for app in linux_apps if (app.linux_source or 'apt') in ('apt', 'depot') %}
 if apt-get install -y {{ app.apt_package }} > /dev/null 2>&1; then
     _log "Installe : {{ app.name }}"
 else
-    _log "ECHEC : {{ app.name }} ({{ app.apt_package }}) non installe - depots injoignables ?"
+    _log "ECHEC : {{ app.name }} ({{ app.apt_package }}) non installe"
 fi
-{% if app.linux_post_install %}
+{% endfor %}
+# Certains paquets (Chrome, VS Code) declarent EUX-MEMES leur depot a
+# l'installation, avec leur propre trousseau : le notre ferait alors echouer
+# apt (Signed-By en conflit). Le depot de l'editeur prend le relais.
+for _l in /etc/apt/sources.list.d/osiris-*.list; do
+    [ -e "$_l" ] || continue
+    _h=$(basename "$_l" .list); _h=${_h#osiris-}
+    if grep -lsF "$_h" /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null \
+            | grep -qv "/osiris-$_h.list$"; then
+        rm -f "$_l" "/etc/apt/keyrings/osiris-$_h.gpg"
+        _log "Depot $_h : declare par le paquet de l'editeur, le notre est retire"
+    fi
+done
+{% for app in linux_apps if app.linux_source == 'deb' %}
+if curl -fsSL -m 300 {{ app.linux_repo | bash_squote }} -o /tmp/osiris-app-{{ app.id }}.deb \
+        && apt-get install -y /tmp/osiris-app-{{ app.id }}.deb > /dev/null 2>&1; then
+    _log "Installe : {{ app.name }}"
+else
+    _log "ECHEC : {{ app.name }} (paquet .deb) non installe"
+fi
+rm -f /tmp/osiris-app-{{ app.id }}.deb
+{% endfor %}
+{% if linux_apps | selectattr('linux_source', 'equalto', 'snap') | list %}
+# snapd finit d'amorcer ses snaps de base au premier demarrage.
+snap wait system seed.loaded > /dev/null 2>&1 || true
+{% for app in linux_apps if app.linux_source == 'snap' %}
+if snap install {{ app.apt_package }}{{ ' --classic' if app.snap_classic else '' }} > /dev/null 2>&1; then
+    _log "Installe (snap) : {{ app.name }}"
+else
+    _log "ECHEC : {{ app.name }} (snap {{ app.apt_package }}) non installe"
+fi
+{% endfor %}
+{% endif %}
+{% for app in linux_apps if app.linux_post_install %}
 _log "Post-installation : {{ app.name }}"
 (
 {{ app.linux_post_install }}
 ) || _log "AVERTISSEMENT : post-installation de {{ app.name }} terminee en erreur"
-{% endif %}
 {% endfor %}
+{% set a_la_connexion = linux_apps | selectattr('linux_source', 'equalto', 'utilisateur') | list %}
+{% if a_la_connexion %}
+# Outils PERSONNELS (nvm, Claude Code...) : installes a la premiere connexion de
+# chaque personne, dans son dossier, sans droit admin. Installes en root ici, ils
+# echapperaient aux mises a jour et ne serviraient qu'a un compte.
+install -d -m 755 /usr/local/lib/osiris/premiere-connexion.d
+{% for app in a_la_connexion %}
+cat > /usr/local/lib/osiris/premiere-connexion.d/app-{{ app.id }}.sh <<'OSIRIS_PC_{{ app.id }}'
+# {{ app.name }}
+{{ app.linux_user_script }}
+OSIRIS_PC_{{ app.id }}
+{% endfor %}
+cat > /usr/local/lib/osiris/premiere-connexion <<'OSIRIS_PC'
+#!/bin/bash
+# OSIRIS : outils personnels, une fois par personne et par outil.
+etat="$HOME/.local/state/osiris"; mkdir -p "$etat"
+for s in /usr/local/lib/osiris/premiere-connexion.d/*.sh; do
+    [ -e "$s" ] || continue
+    n=$(basename "$s" .sh)
+    [ -e "$etat/fait-$n" ] && continue
+    if bash "$s" >> "$etat/premiere-connexion.log" 2>&1; then
+        touch "$etat/fait-$n"
+    else
+        echo "$(date) : $n en echec, nouvel essai a la prochaine connexion" >> "$etat/premiere-connexion.log"
+    fi
+done
+OSIRIS_PC
+chmod 755 /usr/local/lib/osiris/premiere-connexion /usr/local/lib/osiris/premiere-connexion.d/*.sh
+cat > /etc/xdg/autostart/osiris-premiere-connexion.desktop <<'OSIRIS_PC_DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=OSIRIS - outils personnels
+Exec=/usr/local/lib/osiris/premiere-connexion
+NoDisplay=true
+X-GNOME-Autostart-Phase=Application
+OSIRIS_PC_DESKTOP
+_log "{{ a_la_connexion | length }} outil(s) installe(s) a la premiere connexion de chaque personne : {{ a_la_connexion | map(attribute='name') | join(', ') }}"
+{% endif %}
+{% endif %}
+
+{% if poste_physique %}
+# ── Mises a jour automatiques, depots des editeurs compris ────────────────────
+# unattended-upgrades ne suit par defaut que les correctifs de securite Ubuntu :
+# Chrome, VS Code, Docker... restaient a la version du deploiement. Chaque
+# depot tiers present est ajoute par son adresse (snaps : mis a jour par snapd).
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'OSIRIS_AU'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+OSIRIS_AU
+_sites=$(cat /etc/apt/sources.list.d/*.list 2>/dev/null; grep -h '^URIs:' /etc/apt/sources.list.d/*.sources 2>/dev/null) || true
+_sites=$(printf '%s\n' "$_sites" | grep -oE 'https?://[^/ ]+' | sed -E 's#https?://##' | grep -vE '(^|\.)ubuntu\.com$' | sort -u) || true
+{
+    echo 'Unattended-Upgrade::Origins-Pattern {'
+    for _s in $_sites; do echo "    \"site=$_s\";"; done
+    echo '};'
+} > /etc/apt/apt.conf.d/52osiris-depots-editeurs
+_log "Mises a jour automatiques : securite Ubuntu + $(printf '%s\n' $_sites | grep -c . || true) depot(s) d'editeur, snaps par snapd"
 {% endif %}
 
 {% if poste_physique %}
@@ -739,6 +863,49 @@ fi
 # l'etape etait sautee en silence et seul un smoke test « absent du realm »
 # le revelait, sans dire pourquoi.
 _log "Jonction AD demandee mais NON TENTEE : domaine ou compte de jonction absent du profil"
+{% endif %}
+
+{% if poste_physique %}
+# ── Docker : acces reserve au groupe AD declare (derogation) ──────────────────
+# Acceder a Docker revient a etre root (monter / dans un conteneur). Personne
+# n'est donc dans le groupe local « docker » ; le socket appartient au groupe AD
+# declare sur le domaine dans OSIRIS. Ajouter ou retirer quelqu'un se fait dans
+# l'AD seul (pris en compte a l'expiration du cache sssd).
+if command -v dockerd > /dev/null 2>&1; then
+    gpasswd -d {{ profile.default_user | bash_squote }} docker > /dev/null 2>&1 || true
+    mkdir -p /etc/systemd/system/docker.socket.d
+{% if profile.join_domain and profile.linux_docker_group | default('') %}
+    printf '[Unit]\nAfter=sssd.service\nWants=sssd.service\n[Socket]\nSocketGroup=%s\n' \
+        {{ profile.linux_docker_group | bash_squote }} > /etc/systemd/system/docker.socket.d/osiris-groupe.conf
+    _docker_msg="acces reserve au groupe AD {{ profile.linux_docker_group }}"
+{% else %}
+    # Sans groupe declare : socket a root seul (personne d'autre).
+    printf '[Socket]\nSocketGroup=root\n' > /etc/systemd/system/docker.socket.d/osiris-groupe.conf
+    _docker_msg="aucun groupe declare sur le domaine : acces root seul"
+{% endif %}
+    systemctl daemon-reload || true
+    systemctl restart docker.socket docker.service > /dev/null 2>&1 || true
+    _log "Docker : $_docker_msg"
+fi
+
+# ── Menage du poste ───────────────────────────────────────────────────────────
+# L'assistant « Bienvenue dans Ubuntu » s'ouvrait a la premiere connexion de
+# chaque personne (compte en ligne, confidentialite...) : la configuration est
+# faite par OSIRIS, il n'a rien a proposer.
+apt-get purge -y gnome-initial-setup > /dev/null 2>&1 || true
+# Regles sudo par defaut d'Ubuntu (%admin, %sudo) : elles vaudraient aussi pour
+# un groupe AD portant ce nom. Seuls l'administrateur local et le groupe AD
+# declare doivent pouvoir obtenir sudo. Copie validee par visudo avant d'etre
+# mise en place : un sudoers casse priverait tout le monde de sudo.
+cp -p /etc/sudoers /etc/sudoers.osiris-tmp
+sed -i -E 's/^(%(admin|sudo)[[:space:]].*)$/# OSIRIS (poste) : desactive - \1/' /etc/sudoers.osiris-tmp
+if visudo -cf /etc/sudoers.osiris-tmp > /dev/null 2>&1; then
+    mv -f /etc/sudoers.osiris-tmp /etc/sudoers
+    _log "Regles sudo par defaut (%admin, %sudo) desactivees"
+else
+    rm -f /etc/sudoers.osiris-tmp
+    _log "ECHEC : desactivation des regles sudo par defaut refusee par visudo"
+fi
 {% endif %}
 
 {% if profile.default_user %}
@@ -1715,6 +1882,33 @@ unset _adm_pw
 {% endif %}
 {% endif %}
 
+{% if poste_physique %}
+# Mises a jour automatiques : actives, et chaque depot d'editeur suivi.
+_au_manques=""
+apt-config dump 2>/dev/null | grep -q 'APT::Periodic::Unattended-Upgrade "1"' \
+    || _au_manques="$_au_manques mises a jour automatiques desactivees,"
+for _s in $(cat /etc/apt/sources.list.d/*.list 2>/dev/null | grep -oE 'https?://[^/ ]+' | sed -E 's#https?://##' | grep -vE '(^|\.)ubuntu\.com$' | sort -u); do
+    grep -qF "site=$_s" /etc/apt/apt.conf.d/52osiris-depots-editeurs 2>/dev/null \
+        || _au_manques="$_au_manques depot $_s non mis a jour,"
+done
+if [ -z "$_au_manques" ]; then
+    _add_test "Mises a jour automatiques" true "securite Ubuntu, depots des editeurs, snaps"
+else
+    _add_test "Mises a jour automatiques" false "${_au_manques%,}"
+fi
+if command -v dockerd > /dev/null 2>&1; then
+    _docker_attendu="{{ (profile.linux_docker_group | default('')) if profile.join_domain and profile.linux_docker_group | default('') else 'root' }}"
+    _docker_groupe=$(stat -c %G /run/docker.sock 2>/dev/null) || true
+    _docker_membres=$(getent group docker | cut -d: -f4) || true
+    if [ "$_docker_groupe" = "$_docker_attendu" ] && [ -z "$_docker_membres" ]; then
+        _add_test "Docker : acces restreint" true "socket au groupe $_docker_attendu, groupe local docker vide"
+    else
+        _add_test "Docker : acces restreint" false "socket au groupe ${_docker_groupe:-?} (attendu $_docker_attendu), membres du groupe local docker : ${_docker_membres:-aucun}"
+        _non_conforme "acces a Docker non restreint"
+    fi
+fi
+{% endif %}
+
 {% if chiffrer %}
 # 5. Chiffrement : lu sur le disque et dans CHAQUE initramfs (le prochain
 #    demarrage prend le noyau le plus recent, pas forcement celui-ci).
@@ -1825,15 +2019,29 @@ else
 fi
 
 {% if linux_apps %}
-# Presence REELLE des paquets demandes. Ce bloc bouclait sur `ubuntu_packages`,
-# une variable qu'aucun appelant n'a jamais passee : le controle ne s'executait
-# donc jamais, sur aucune machine, et une installation ratee passait inapercue.
+# Presence REELLE des logiciels demandes, selon leur source. (Ce bloc a longtemps
+# boucle sur une variable qu'aucun appelant ne passait : il ne s'executait
+# jamais, et une installation ratee passait inapercue.)
 {% for app in linux_apps %}
-if dpkg -s "{{ app.apt_package }}" > /dev/null 2>&1; then
-    _add_test "Paquet : {{ app.name }}" true
+{% if app.linux_source == 'snap' %}
+if snap list {{ app.apt_package }} > /dev/null 2>&1; then
+    _add_test "Logiciel : {{ app.name }}" true "snap"
 else
-    _add_test "Paquet : {{ app.name }}" false "{{ app.apt_package }} non installe"
+    _add_test "Logiciel : {{ app.name }}" false "snap {{ app.apt_package }} absent"
 fi
+{% elif app.linux_source == 'utilisateur' %}
+if [ -x /usr/local/lib/osiris/premiere-connexion.d/app-{{ app.id }}.sh ]; then
+    _add_test "Logiciel : {{ app.name }}" true "installe a la premiere connexion de chaque personne"
+else
+    _add_test "Logiciel : {{ app.name }}" false "installation a la premiere connexion non preparee"
+fi
+{% else %}
+if dpkg -s {{ app.apt_package }} > /dev/null 2>&1; then
+    _add_test "Logiciel : {{ app.name }}" true
+else
+    _add_test "Logiciel : {{ app.name }}" false "{{ app.apt_package }} non installe"
+fi
+{% endif %}
 {% endfor %}
 {% endif %}
 

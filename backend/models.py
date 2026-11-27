@@ -80,6 +80,9 @@ class DomainConfig(SQLModel, table=True):
     # Groupe AD qui recoit sudo (AVEC mot de passe) sur les postes Linux joints.
     # Vide = aucun compte du domaine n'a sudo.
     linux_sudo_group: str = Field(default="")
+    # Groupe AD qui a acces a Docker sur les postes Linux (le socket lui
+    # appartient). Acces a Docker = root sur la machine : derogation declaree.
+    linux_docker_group: str = Field(default="")
 
 
 class VpnTunnel(SQLModel, table=True):
@@ -262,6 +265,22 @@ class Application(SQLModel, table=True):
     # configurer — bloquant pour tout ce qui a besoin d'un fichier de conf (agent
     # Zabbix, exporters, VPN...). Le script tourne en root, `set -e` non impose.
     linux_post_install: str = Field(default="")
+    # D'OU vient le logiciel sous Linux (migration 0051). `apt_package` reste son
+    # identifiant : paquet(s) apt, nom du snap, ou nom de l'outil pour une
+    # installation a la premiere connexion.
+    #   apt         : depots Ubuntu
+    #   depot       : depot de l'editeur ; `linux_repo` = ligne « deb ... » (avec
+    #                 {cle} a la place du trousseau) ou « ppa:proprio/nom » ;
+    #                 `linux_repo_key` = URL https de sa cle de signature
+    #   deb         : paquet .deb telecharge depuis `linux_repo` (URL https)
+    #   snap        : snap `apt_package` (`snap_classic` = confinement classique)
+    #   utilisateur : `linux_user_script` lance une fois par personne, a sa
+    #                 premiere connexion, dans SON dossier, sans aucun droit admin
+    linux_source: str = Field(default="apt")
+    linux_repo: str = Field(default="")
+    linux_repo_key: str = Field(default="")
+    snap_classic: bool = Field(default=False)
+    linux_user_script: str = Field(default="")
 
 
 class Machine(SQLModel, table=True):

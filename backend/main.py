@@ -704,18 +704,114 @@ _SEED_APPS = [
     {"name": "Netdata",              "winget_id": "",    "apt_package": "netdata",                      "category": "server",   "icon": "📈"},
 ]
 
+# ── Logiciels des postes Linux (liste ISO 27001 du 27/11) ─────────────────────
+# Sources verifiees le 27/11 pour Ubuntu 26.04 : depots d'editeurs quand ils
+# existent (mis a jour automatiquement, cf. firstboot), snaps sinon.
+_DEPOT = "deb [arch=amd64 signed-by={cle}] "
+_SEED_APPS_LINUX = [
+    {"name": "Google Chrome Canary", "apt_package": "google-chrome-canary", "category": "browser", "icon": "🐤",
+     "linux_source": "depot", "linux_repo": _DEPOT + "https://dl.google.com/linux/chrome/deb/ stable main",
+     "linux_repo_key": "https://dl.google.com/linux/linux_signing_key.pub"},
+    {"name": "Brave", "apt_package": "brave-browser", "category": "browser", "icon": "🦁",
+     "linux_source": "depot", "linux_repo": _DEPOT + "https://brave-browser-apt-release.s3.brave.com/ stable main",
+     "linux_repo_key": "https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg"},
+    {"name": "Chromium", "apt_package": "chromium", "category": "browser", "icon": "🌐", "linux_source": "snap"},
+    {"name": "GitHub CLI (gh)", "apt_package": "gh", "category": "dev", "icon": "🐙",
+     "linux_source": "depot", "linux_repo": _DEPOT + "https://cli.github.com/packages stable main",
+     "linux_repo_key": "https://cli.github.com/packages/githubcli-archive-keyring.gpg"},
+    {"name": "Sublime Text", "apt_package": "sublime-text", "category": "dev", "icon": "📝",
+     "linux_source": "depot", "linux_repo": "deb [signed-by={cle}] https://download.sublimetext.com/ apt/stable/",
+     "linux_repo_key": "https://download.sublimetext.com/sublimehq-pub.gpg"},
+    {"name": "Ansible", "apt_package": "ansible", "category": "dev", "icon": "🅰️",
+     "linux_source": "depot", "linux_repo": "ppa:ansible/ansible"},
+    {"name": "DBeaver", "apt_package": "dbeaver-ce", "category": "dev", "icon": "🦫",
+     "linux_source": "snap", "snap_classic": True},
+    {"name": "PhpStorm (licence)", "apt_package": "phpstorm", "category": "dev", "icon": "🐘",
+     "linux_source": "snap", "snap_classic": True},
+    {"name": "Postman", "apt_package": "postman", "category": "dev", "icon": "📮", "linux_source": "snap"},
+    {"name": "Obsidian", "apt_package": "obsidian", "category": "office", "icon": "💎",
+     "linux_source": "snap", "snap_classic": True},
+    {"name": "Spotify", "apt_package": "spotify", "category": "media", "icon": "🎵", "linux_source": "snap"},
+    {"name": "FileZilla", "apt_package": "filezilla", "category": "tools", "icon": "📂"},
+    {"name": "Flameshot", "apt_package": "flameshot", "category": "tools", "icon": "📸"},
+    {"name": "Tilix", "apt_package": "tilix", "category": "tools", "icon": "🖥️"},
+    {"name": "Outils en ligne de commande", "apt_package": "curl wget htop jq tree make nano wl-clipboard",
+     "category": "tools", "icon": "🧰"},
+    {"name": "Client PostgreSQL (psql)", "apt_package": "postgresql-client", "category": "dev", "icon": "🐘"},
+    {"name": "Python 3 (pip, venv)", "apt_package": "python3 python3-pip python3-venv", "category": "dev", "icon": "🐍"},
+    {"name": "Node.js (npm, yarn, pnpm)", "apt_package": "nodejs npm node-corepack", "category": "dev", "icon": "🟩",
+     "linux_post_install": "corepack enable"},
+    {"name": "Rust (rustc, cargo)", "apt_package": "rustc cargo", "category": "dev", "icon": "🦀"},
+    {"name": "VirtualBox", "apt_package": "virtualbox", "category": "dev", "icon": "📦"},
+    {"name": "DisplayLink", "apt_package": "displaylink-driver", "category": "tools", "icon": "🖥️",
+     "linux_source": "deb",
+     "linux_repo": "https://www.synaptics.com/sites/default/files/Ubuntu/pool/stable/main/all/synaptics-repository-keyring.deb",
+     # Le .deb ne pose que le depot de Synaptics ; le pilote vient de ce depot.
+     # Son module noyau (evdi) a deja fait paniquer des noyaux recents : on dit
+     # s'il est construit pour CE noyau.
+     "linux_post_install": "apt-get update -qq && apt-get install -y displaylink-driver > /dev/null 2>&1\n"
+                           "if modinfo evdi > /dev/null 2>&1; then _log \"DisplayLink : module evdi construit pour $(uname -r)\"; "
+                           "else _log \"AVERTISSEMENT : module evdi absent pour $(uname -r)\"; fi"},
+    {"name": "Agent GLPI", "apt_package": "glpi-agent", "category": "security", "icon": "🗂️",
+     "linux_source": "deb",
+     "linux_repo": "https://github.com/glpi-project/glpi-agent/releases/download/1.21/glpi-agent_1.21-1_all.deb",
+     # Adresse d'EXEMPLE : la vraie se saisit dans le catalogue (interface).
+     "linux_post_install": "printf 'server = https://glpi.example.com/front/inventory.php\\n' "
+                           "> /etc/glpi-agent/conf.d/osiris.cfg\n"
+                           "systemctl enable --now glpi-agent > /dev/null 2>&1\n"
+                           "systemctl restart glpi-agent\n"
+                           "glpi-agent --force > /dev/null 2>&1 && _log \"GLPI : premier inventaire envoye\" "
+                           "|| _log \"AVERTISSEMENT : premier inventaire GLPI en echec\""},
+    {"name": "nvm (par personne)", "apt_package": "nvm", "category": "dev", "icon": "🟢",
+     "linux_source": "utilisateur",
+     "linux_user_script": "curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash"},
+    {"name": "Claude Code (par personne)", "apt_package": "claude-code", "category": "dev", "icon": "✳️",
+     "linux_source": "utilisateur",
+     "linux_user_script": "curl -fsSL https://claude.ai/install.sh | bash"},
+]
+
+# Entrees anciennes du catalogue, Windows + Linux, dont la partie Linux est
+# completee : SEULEMENT si elle est encore celle d'origine (une entree retouchee
+# a la main dans l'interface n'est jamais ecrasee).
+_COMPLETER_LINUX = {
+    "Google Chrome": ({"apt_package": "google-chrome-stable", "linux_source": "apt", "linux_repo": ""},
+                      {"linux_source": "depot",
+                       "linux_repo": _DEPOT + "https://dl.google.com/linux/chrome/deb/ stable main",
+                       "linux_repo_key": "https://dl.google.com/linux/linux_signing_key.pub"}),
+    "VS Code": ({"apt_package": "", "linux_source": "apt", "linux_repo": ""},
+                {"apt_package": "code", "linux_source": "depot",
+                 "linux_repo": _DEPOT + "https://packages.microsoft.com/repos/code stable main",
+                 "linux_repo_key": "https://packages.microsoft.com/keys/microsoft.asc"}),
+    "Teams": ({"apt_package": "", "linux_source": "apt", "linux_repo": ""},
+              {"apt_package": "teams-for-linux", "linux_source": "snap"}),
+    "Docker": ({"apt_package": "docker.io", "linux_source": "apt", "linux_repo": ""},
+               {"apt_package": "docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
+                "linux_source": "depot",
+                "linux_repo": _DEPOT + "https://download.docker.com/linux/ubuntu {codename} stable",
+                "linux_repo_key": "https://download.docker.com/linux/ubuntu/gpg"}),
+}
+
+
 def _seed_apps():
-    """Insère les apps manquantes (idempotent — vérifie par nom)."""
+    """Insère les apps manquantes (idempotent — vérifie par nom) et complète la
+    partie Linux des anciennes entrées restées d'origine."""
     with Session(engine) as session:
-        existing_names = {a.name for a in session.exec(select(Application)).all()}
-        added = 0
-        for a in _SEED_APPS:
-            if a["name"] not in existing_names:
+        existantes = {a.name: a for a in session.exec(select(Application)).all()}
+        added = completed = 0
+        for a in _SEED_APPS + _SEED_APPS_LINUX:
+            if a["name"] not in existantes:
                 session.add(Application(**a))
                 added += 1
-        if added:
+        for nom, (origine, cible) in _COMPLETER_LINUX.items():
+            app_obj = existantes.get(nom)
+            if app_obj and all((getattr(app_obj, k) or "") == v for k, v in origine.items()):
+                for k, v in cible.items():
+                    setattr(app_obj, k, v)
+                session.add(app_obj)
+                completed += 1
+        if added or completed:
             session.commit()
-            print(f"[OSIRIS] {added} application(s) ajoutée(s) au catalogue")
+            print(f"[OSIRIS] catalogue : {added} application(s) ajoutée(s), {completed} complétée(s) pour Linux")
 
 
 # ── Audit log ─────────────────────────────────────────────────────────────────
@@ -969,6 +1065,7 @@ class DomainConfigCreate(SQLModel):
     wifi_ssid: str = ""
     wifi_password: str = ""
     linux_sudo_group: str = ""
+    linux_docker_group: str = ""
 
 class DomainConfigPatch(SQLModel):
     name: Optional[str] = None
@@ -979,6 +1076,7 @@ class DomainConfigPatch(SQLModel):
     wifi_ssid: Optional[str] = None
     wifi_password: Optional[str] = None
     linux_sudo_group: Optional[str] = None
+    linux_docker_group: Optional[str] = None
 
 def _groupe_sudo_valide(nom: str) -> str:
     """Nom de groupe AD pour sudoers, en minuscules (sssd les rend ainsi).
@@ -1006,6 +1104,7 @@ def get_domain_configs(org_id: Optional[int] = None):
                 "domain": c.domain, "join_user": c.join_user, "default_ou": c.default_ou,
                 "wifi_ssid": c.wifi_ssid, "has_wifi_password": bool(c.wifi_password),
                 "linux_sudo_group": c.linux_sudo_group,
+                "linux_docker_group": c.linux_docker_group,
                 # join_password / wifi_password jamais retournes en clair
             }
             for c in configs
@@ -1024,6 +1123,7 @@ def create_domain_config(data: DomainConfigCreate, current_user: User = Depends(
             wifi_ssid=data.wifi_ssid,
             wifi_password=encrypt(data.wifi_password) if data.wifi_password else "",
             linux_sudo_group=_groupe_sudo_valide(data.linux_sudo_group),
+            linux_docker_group=_groupe_sudo_valide(data.linux_docker_group),
         )
         session.add(cfg)
         session.commit()
@@ -1044,6 +1144,8 @@ def update_domain_config(cfg_id: int, data: DomainConfigPatch, current_user: Use
         if data.wifi_ssid is not None: cfg.wifi_ssid = data.wifi_ssid
         if data.linux_sudo_group is not None:
             cfg.linux_sudo_group = _groupe_sudo_valide(data.linux_sudo_group)
+        if data.linux_docker_group is not None:
+            cfg.linux_docker_group = _groupe_sudo_valide(data.linux_docker_group)
         if data.wifi_password is not None and data.wifi_password != "":
             cfg.wifi_password = encrypt(data.wifi_password)
         session.add(cfg)
@@ -1865,6 +1967,7 @@ def _profile_for_template(p: Profile, session: Session | None = None) -> dict:
     wifi_ssid = ""
     wifi_password = ""
     linux_sudo_group = ""
+    linux_docker_group = ""
     if session:
         dc_wifi = session.get(DomainConfig, p.domain_config_id) if p.domain_config_id else None
         if not dc_wifi and domain:
@@ -1873,6 +1976,7 @@ def _profile_for_template(p: Profile, session: Session | None = None) -> dict:
             wifi_ssid = dc_wifi.wifi_ssid
             wifi_password = decrypt(dc_wifi.wifi_password or "")
             linux_sudo_group = dc_wifi.linux_sudo_group or ""
+            linux_docker_group = dc_wifi.linux_docker_group or ""
     return {
         "locale": p.locale, "keyboard": p.keyboard, "timezone": p.timezone,
         "default_user": p.default_user, "extra_packages": p.extra_packages,
@@ -1892,6 +1996,7 @@ def _profile_for_template(p: Profile, session: Session | None = None) -> dict:
         "domain_config_id": p.domain_config_id,
         "wifi_ssid": wifi_ssid,
         "linux_sudo_group": linux_sudo_group,
+        "linux_docker_group": linux_docker_group,
         "wifi_password": wifi_password,
         "machine_type": p.machine_type or "workstation",
         "ssh_authorized_keys": p.ssh_authorized_keys or "",
@@ -2108,6 +2213,11 @@ class ApplicationCreate(SQLModel):
     category: str = "tools"
     icon: str = "📦"
     linux_post_install: str = ""
+    linux_source: str = "apt"
+    linux_repo: str = ""
+    linux_repo_key: str = ""
+    snap_classic: bool = False
+    linux_user_script: str = ""
 
 
 class ApplicationPatch(SQLModel):
@@ -2117,6 +2227,59 @@ class ApplicationPatch(SQLModel):
     category: Optional[str] = None
     icon: Optional[str] = None
     linux_post_install: Optional[str] = None
+    linux_source: Optional[str] = None
+    linux_repo: Optional[str] = None
+    linux_repo_key: Optional[str] = None
+    snap_classic: Optional[bool] = None
+    linux_user_script: Optional[str] = None
+
+
+SOURCES_LINUX = ("apt", "depot", "deb", "snap", "utilisateur")
+_NOMS_PAQUETS = re.compile(r"[a-z0-9][a-z0-9.+-]*( [a-z0-9][a-z0-9.+-]*)*")
+_INTERDITS = r"\s'\"`$\\"          # rien qui sorte d'une chaine bash
+_URL_HTTPS = re.compile(rf"https://[^{_INTERDITS}]+")
+_LIGNE_DEPOT = re.compile(
+    r"deb \[[^\]'\"`$\\\n]*\{cle\}[^\]'\"`$\\\n]*\] "
+    rf"https://[^{_INTERDITS}]+( [^{_INTERDITS}]+)+")
+
+
+def _valider_source_linux(a: Application) -> None:
+    """Refuse une source Linux qui ne pourrait pas s'installer, ou qui glisserait
+    autre chose qu'un nom ou une URL dans le script root du premier demarrage.
+
+    Valide l'objet COMPLET (apres fusion d'un PATCH) : un changement de source
+    sans le depot qui va avec serait sinon accepte, puis echouerait en silence
+    sur chaque poste.
+    """
+    def refus(msg: str):
+        raise HTTPException(status_code=422, detail=f"{a.name} : {msg}")
+    src = a.linux_source or "apt"
+    if src not in SOURCES_LINUX:
+        refus(f"source Linux inconnue « {src} » ({', '.join(SOURCES_LINUX)})")
+    paquets = (a.apt_package or "").strip()
+    if paquets and not _NOMS_PAQUETS.fullmatch(paquets):
+        refus("nom(s) de paquet Linux : minuscules, chiffres, . + - séparés par des espaces")
+    if not paquets:
+        return  # pas de version Linux : le reste est ignore
+    depot, cle = (a.linux_repo or "").strip(), (a.linux_repo_key or "").strip()
+    if src == "depot":
+        if depot.startswith("ppa:"):
+            if not re.fullmatch(r"ppa:[a-z0-9.+-]+/[a-z0-9.+-]+", depot):
+                refus("PPA attendu sous la forme ppa:proprietaire/nom")
+        else:
+            if not _LIGNE_DEPOT.fullmatch(depot):
+                refus("dépôt attendu : « deb [signed-by={cle}] https://... suite composant »")
+            if not _URL_HTTPS.fullmatch(cle):
+                refus("URL https de la clé du dépôt obligatoire")
+    elif src == "deb":
+        if not (_URL_HTTPS.fullmatch(depot) and depot.endswith(".deb")):
+            refus("URL https du paquet .deb obligatoire")
+    elif src == "snap":
+        if " " in paquets:
+            refus("un seul snap par application")
+    elif src == "utilisateur":
+        if not (a.linux_user_script or "").strip():
+            refus("script de première connexion obligatoire")
 
 
 def _app_dict(a: Application) -> dict:
@@ -2124,6 +2287,9 @@ def _app_dict(a: Application) -> dict:
             "apt_package": a.apt_package, "category": a.category, "icon": a.icon,
             "install_type": a.install_type, "installer_file": a.installer_file,
             "linux_post_install": a.linux_post_install,
+            "linux_source": a.linux_source or "apt", "linux_repo": a.linux_repo,
+            "linux_repo_key": a.linux_repo_key, "snap_classic": a.snap_classic,
+            "linux_user_script": a.linux_user_script,
             # L'interface propose alors de choisir le profil WithSecure dans le profil.
             "licence_org": licences.MARQUEUR_CLE in (a.install_args or "")}
 
@@ -2138,6 +2304,7 @@ def get_apps():
 def create_app(body: ApplicationCreate, current_user: User = Depends(require_admin)):
     with Session(engine) as session:
         app_obj = Application(**body.model_dump())
+        _valider_source_linux(app_obj)
         session.add(app_obj)
         session.commit()
         session.refresh(app_obj)
@@ -2154,6 +2321,7 @@ def patch_app(app_id: int, body: ApplicationPatch, current_user: User = Depends(
         for field, value in body.model_dump(exclude_unset=True).items():
             if value is not None:
                 setattr(app_obj, field, value)
+        _valider_source_linux(app_obj)
         session.add(app_obj)
         session.commit()
         session.refresh(app_obj)

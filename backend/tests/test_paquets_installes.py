@@ -44,7 +44,7 @@ def script():
 
 def test_le_succes_nest_annonce_que_si_apt_a_reussi(script):
     """Le cœur du mensonge : `_log \"Installe\"` doit dépendre du code de retour."""
-    bloc = script.split("Installation des applications via apt")[1].split("{% if zabbix")[0]
+    bloc = script.split("Logiciels du catalogue : preparation des depots")[1].split("{% if zabbix")[0]
 
     assert "if apt-get install -y vlc" in bloc, \
         "l'installation doit être testée, pas lancée puis oubliée"
@@ -64,16 +64,16 @@ def test_lechec_est_dit_et_nomme(script):
 def test_lechec_ninterrompt_pas_le_deploiement(script):
     """Le reste de la configuration — supervision, /data, durcissement SSH — vaut
     d'être appliqué même si un paquet manque."""
-    bloc = script.split("Installation des applications via apt")[1]
+    bloc = script.split("Logiciels du catalogue : preparation des depots")[1]
     assert "exit" not in bloc.split("{% if zabbix")[0].split("ECHEC : VLC")[1][:200], \
         "un paquet manquant ne doit pas arrêter le premier démarrage"
 
 
 def test_la_presence_des_paquets_est_reellement_verifiee(script):
     """Le garde-fou mort-né : il bouclait sur une variable jamais fournie."""
-    assert 'dpkg -s "vlc"' in script, \
+    assert 'dpkg -s vlc' in script, \
         "la présence du paquet doit être vérifiée sur la machine"
-    assert '_add_test "Paquet : VLC"' in script
+    assert '_add_test "Logiciel : VLC"' in script
 
 
 def test_le_gabarit_ne_boucle_plus_sur_une_variable_fantome():
@@ -90,10 +90,10 @@ def test_le_gabarit_ne_boucle_plus_sur_une_variable_fantome():
 def test_le_controle_de_paquet_apparait_bien_dans_les_smoke_tests(script):
     """Il doit être rendu dans la section des smoke tests, pas ailleurs."""
     smoke = script.split("Smoke tests post-deploiement")[1]
-    assert '_add_test "Paquet : VLC"' in smoke
+    assert '_add_test "Logiciel : VLC"' in smoke
 
 
 def test_aucun_controle_de_paquet_quand_le_profil_nen_demande_aucun():
     """Un profil sans application ne doit pas produire de contrôle vide."""
     script = _script([])
-    assert '_add_test "Paquet' not in script
+    assert '_add_test "Logiciel' not in script
