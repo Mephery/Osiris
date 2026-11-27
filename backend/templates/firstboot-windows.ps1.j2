@@ -103,6 +103,41 @@ if ($adapterLive) {
     Write-Log "AVERTISSEMENT : aucun adaptateur reseau actif (MAC machine : $mac)"
 }
 
+{% if profile.machine_type != 'server' %}
+# ── Alimentation secteur obligatoire ──────────────────────────────────────────
+# Le 25/11 (HCKL076), un portable a fait son premier demarrage SUR BATTERIE : tout
+# etait bride, puis il s'est coupe en pleine installation des applications, et la
+# reprise a echoue sur winget. On attend donc le chargeur, sans limite de temps :
+# mieux vaut un PC qui patiente qu'un PC a moitie installe. Place AVANT le compteur
+# de reprises : une attente ne consomme pas de tentative.
+# Sans batterie (fixe, VM) ou si Windows ne sait pas repondre : on ne bloque pas.
+function Test-SurBatterie {
+    try {
+        $etats = @(Get-CimInstance -Namespace "root\wmi" -ClassName BatteryStatus -ErrorAction Stop)
+    } catch { return $false }
+    if ($etats.Count -eq 0) { return $false }
+    # PowerOnline = le secteur alimente le PC. Une seule batterie sur secteur suffit.
+    return -not ($etats | Where-Object { $_.PowerOnline })
+}
+function Wait-Secteur($etape) {
+    if (-not (Test-SurBatterie)) { return }
+    Write-Log "EN ATTENTE : le PC est sur batterie - BRANCHEZ LE CHARGEUR. Le deploiement reprendra tout seul ($etape)."
+    $debut = Get-Date
+    $dernierRappel = $debut
+    while (Test-SurBatterie) {
+        Start-Sleep -Seconds 10
+        if (((Get-Date) - $dernierRappel).TotalMinutes -ge 5) {
+            Write-Log "EN ATTENTE : toujours sur batterie depuis $([int]((Get-Date) - $debut).TotalMinutes) min - branchez le chargeur."
+            $dernierRappel = Get-Date
+        }
+    }
+    Write-Log "Chargeur branche - le deploiement reprend."
+}
+Wait-Secteur "debut du premier demarrage"
+{% else %}
+function Wait-Secteur($etape) { }
+{% endif %}
+
 # ── Reprise apres un redemarrage imprevu ─────────────────────────────────────
 # Le 04/11 (M2KL070) comme le 13/10 (PLESIPL2601), un installeur a redemarre le
 # PC en plein firstboot. Pose par WinPE, ce script n'est lance qu'UNE fois (session
@@ -508,28 +543,132 @@ Write-Log "BitLocker desactive sur ce profil."
 
 {% if win_apps %}
 # ── Applications winget ───────────────────────────────────────────────────────
+# Une seule tentative par application jusqu'au 27/11 : un catalogue pas encore
+# charge, un reseau lent ou un winget pas encore pret faisaient echouer Chrome ou
+# Office pour de bon, alors qu'une minute plus tard tout passait. Desormais :
+# winget doit REPONDRE avant qu'on lui confie quoi que ce soit, chaque echec
+# passager est retente, et ce qui reste en echec est retente une derniere fois a
+# la fin du premier demarrage (cf. « Seconde chance winget »).
+
 # winget est un alias d'execution lie au profil utilisateur interactif : il n'est
 # pas resolu dans le PATH a ce stade (FirstLogonCommands tourne avant que le
 # profil complet soit charge). On resout donc le chemin complet de l'exe.
+# Plusieurs versions d'App Installer peuvent coexister (dont une mise a jour
+# interrompue) : on prend la plus recente qui a bien son winget.exe.
 function Get-WingetPath {
-    $pkg = Get-AppxPackage -Name "Microsoft.DesktopAppInstaller" -AllUsers -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($pkg) {
+    $pkgs = Get-AppxPackage -Name "Microsoft.DesktopAppInstaller" -AllUsers -ErrorAction SilentlyContinue |
+        Sort-Object { try { [version]$_.Version } catch { [version]"0.0" } } -Descending
+    foreach ($pkg in $pkgs) {
+        if (-not $pkg.InstallLocation) { continue }
         $exe = Join-Path $pkg.InstallLocation "winget.exe"
         if (Test-Path $exe) { return $exe }
     }
     return $null
 }
-$wingetExe = Get-WingetPath
 
-Write-Log "Installation des applications via winget..."
+# Trouver winget.exe ne prouve pas qu'il demarre : le 25/11 (HCKL076), il etait la
+# mais chaque appel mourait sur 0xC0000135 (DLL introuvable). On le fait donc
+# repondre a une commande inoffensive, en lui laissant 5 min pour etre pret.
+function Initialize-Winget {
+    $limite = (Get-Date).AddMinutes(5)
+    $reenregistre = $false
+    while ($true) {
+        $exe = Get-WingetPath
+        if ($exe) {
+            try { $null = & $exe --version 2>&1 } catch {}
+            if ($LASTEXITCODE -eq 0) { return $exe }
+        }
+        if (-not $reenregistre) {
+            Write-Log "winget ne repond pas encore (composant App Installer de Windows pas pret) - reenregistrement et attente, 5 min max..."
+            try {
+                Add-AppxPackage -RegisterByFamilyName -MainPackage "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe" -ErrorAction Stop
+            } catch { Write-LogFile "  reenregistrement App Installer : $_" }
+            $reenregistre = $true
+        }
+        if ((Get-Date) -gt $limite) { return $null }
+        Start-Sleep -Seconds 20
+    }
+}
+
+# Code de sortie winget -> phrase lisible par un operateur, et conduite a tenir.
+# Codes releves sur de vrais deploiements OSIRIS (journal deploy_log_line).
+function Get-WingetDiagnostic([int]$code) {
+    $hex = '0x{0:X8}' -f $code
+    switch ($hex) {
+        '0xC0000135' { return @{ Passager = $true;  Action = 'winget'; Texte = "winget ne demarre pas (composant App Installer de Windows pas encore pret)" } }
+        '0x8A15000F' { return @{ Passager = $true;  Action = 'source'; Texte = "catalogue winget pas encore charge" } }
+        '0x8A150008' { return @{ Passager = $true;  Action = '';       Texte = "telechargement de l'installeur echoue" } }
+        '0x80072EE2' { return @{ Passager = $true;  Action = '';       Texte = "delai reseau depasse pendant le telechargement" } }
+        '0x80072EE7' { return @{ Passager = $true;  Action = '';       Texte = "nom de serveur introuvable (DNS) pendant le telechargement" } }
+        '0x80072EFD' { return @{ Passager = $true;  Action = '';       Texte = "serveur de telechargement injoignable" } }
+        # Volontairement PAS contourne (option winget qui ignore l'empreinte) : ce controle sert
+        # justement a refuser un installeur qui n'est pas celui qui a ete verifie.
+        '0x8A150011' { return @{ Passager = $false; Action = '';       Texte = "l'installeur publie par l'editeur ne correspond pas encore au catalogue winget (se regle en general en quelques heures) - relancer l'installation plus tard" } }
+        default      { return @{ Passager = $false; Action = '';       Texte = "code $hex - detail dans C:\osiris-firstboot.log" } }
+    }
+}
+
+# Installe une application, en retentant les echecs passagers. Renvoie $true si OK.
+function Install-WingetApp($appId, $essaisMax) {
+    $pauses = @(30, 60, 120)
+    for ($essai = 1; $essai -le $essaisMax; $essai++) {
+        # --source winget : on force la source communautaire (qui contient nos apps)
+        # et on ignore msstore, dont le CDN (storeedgefd.dsx.mp.microsoft.com) peut
+        # etre injoignable/filtre sur le reseau client. Sans ca, l'erreur msstore
+        # fait echouer winget alors que le paquet existe dans la source winget.
+        & $script:wingetExe install --id $appId -e `
+            --source winget `
+            --accept-source-agreements `
+            --accept-package-agreements `
+            --silent 2>&1 | ForEach-Object { Write-LogFile "  $_" }
+        $code = $LASTEXITCODE
+        if ($code -eq 0) {
+            Write-Log "winget : $appId OK$(if ($essai -gt 1) { " (essai $essai)" })"
+            Set-EtapeFaite "winget-$appId"
+            return $true
+        }
+        $diag = Get-WingetDiagnostic $code
+        $dernier = (-not $diag.Passager) -or ($essai -ge $essaisMax)
+        if ($dernier) {
+            Write-Log "winget : $appId ECHEC - $($diag.Texte)"
+            return $false
+        }
+        $pause = $pauses[[Math]::Min($essai - 1, $pauses.Count - 1)]
+        Write-Log "winget : $appId essai $essai/$essaisMax rate - $($diag.Texte) ; nouvel essai dans $pause s"
+        if ($diag.Action -eq 'source') {
+            & $script:wingetExe source reset --force 2>&1 | ForEach-Object { Write-LogFile "  $_" }
+            & $script:wingetExe source update 2>&1 | ForEach-Object { Write-LogFile "  $_" }
+        }
+        Start-Sleep -Seconds $pause
+        if ($diag.Action -eq 'winget') {
+            $nouveau = Initialize-Winget
+            if (-not $nouveau) {
+                Write-Log "winget : $appId ECHEC - winget ne repond toujours pas"
+                return $false
+            }
+            $script:wingetExe = $nouveau
+        }
+    }
+    return $false
+}
+
+Wait-Secteur "avant l'installation des applications"
+$script:wingetEchecs = @()
 $apps = @(
 {% for app in win_apps if app.install_type == 'winget' and app.winget_id %}
     "{{ app.winget_id }}"{{ "," if not loop.last else "" }}
 {% endfor %}
 )
-if (-not $wingetExe) {
-    Write-Log "AVERTISSEMENT : winget introuvable sur ce systeme - applications non installees."
-} else {
+$script:wingetExe = $null
+if ($apps.Count -gt 0) {
+    Write-Log "Installation des applications via winget..."
+    $script:wingetExe = Initialize-Winget
+}
+$wingetExe = $script:wingetExe
+if ($apps.Count -gt 0 -and -not $wingetExe) {
+    Write-Log "ERREUR : winget ne repond pas apres 5 min d'attente - applications winget non installees."
+    Write-Log "  A FAIRE : verifier App Installer dans le Microsoft Store du PC, puis installer les applications a la main ou redeployer."
+} elseif ($apps.Count -gt 0) {
     # Certains installeurs (Firefox, OpenVPN...) declenchent une invite UAC malgre
     # le --silent, meme en contexte deja admin - invisible et bloquante sur console
     # noVNC (bascule Secure Desktop qui ne s'affiche pas). On la desactive le temps
@@ -544,17 +683,15 @@ if (-not $wingetExe) {
         $i++
         Write-Progress -Activity "Installation des applications" `
             -Status "$appId ($i/$total)" -PercentComplete (($i - 1) / $total * 100)
-        # --source winget : on force la source communautaire (qui contient nos apps)
-        # et on ignore msstore, dont le CDN (storeedgefd.dsx.mp.microsoft.com) peut
-        # etre injoignable/filtre sur le reseau client. Sans ca, l'erreur msstore
-        # fait echouer winget alors que le paquet existe dans la source winget.
-        & $wingetExe install --id $appId -e `
-            --source winget `
-            --accept-source-agreements `
-            --accept-package-agreements `
-            --silent 2>&1 | ForEach-Object { Write-LogFile "  $_" }
-        Write-Log "winget : $appId $(if ($LASTEXITCODE -eq 0) { 'OK' } else { "ECHEC (code $LASTEXITCODE)" })"
+        # Deja installee lors d'une execution coupee par un redemarrage : on saute.
+        if (Test-EtapeFaite "winget-$appId") {
+            Write-Log "winget : $appId deja installe (execution precedente)"
+            continue
+        }
+        if (-not (Install-WingetApp $appId 3)) { $script:wingetEchecs += $appId }
     }
+    $wingetExe = $script:wingetExe
+    $script:wingetFin = Get-Date
     Write-Progress -Activity "Installation des applications" -Completed
 
     if ($null -ne $uacOriginal) {
@@ -825,6 +962,30 @@ Register-ScheduledTask -TaskName "OSIRIS-LAPS-Renewal" `
     -Description "OSIRIS - Rotation automatique LAPS tous les {{ profile.laps_rotation_days }} jours" `
     -Force | Out-Null
 Write-Log "Tache planifiee OSIRIS-LAPS-Renewal creee."
+{% endif %}
+
+{% if win_apps %}
+# ── Seconde chance winget ─────────────────────────────────────────────────────
+# Ce qui a echoue plus haut est retente une fois, au moins 3 min plus tard : le
+# temps qu'un catalogue se charge ou qu'un reseau se calme. Les smoke tests, juste
+# apres, disent ensuite la verite sur chaque application.
+if ($script:wingetEchecs.Count -gt 0 -and $script:wingetExe) {
+    $attente = 180 - [int]((Get-Date) - $script:wingetFin).TotalSeconds
+    Write-Log "Seconde chance winget pour : $($script:wingetEchecs -join ', ')$(if ($attente -gt 0) { " (dans $attente s)" })"
+    if ($attente -gt 0) { Start-Sleep -Seconds $attente }
+    $uacPathBis = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+    $uacOrigBis = (Get-ItemProperty -Path $uacPathBis -Name ConsentPromptBehaviorAdmin -EA SilentlyContinue).ConsentPromptBehaviorAdmin
+    Set-ItemProperty -Path $uacPathBis -Name ConsentPromptBehaviorAdmin -Value 0 -Type DWord -EA SilentlyContinue
+    foreach ($appId in @($script:wingetEchecs)) {
+        $null = Install-WingetApp $appId 2
+    }
+    $wingetExe = $script:wingetExe
+    if ($null -ne $uacOrigBis) {
+        Set-ItemProperty -Path $uacPathBis -Name ConsentPromptBehaviorAdmin -Value $uacOrigBis -Type DWord -EA SilentlyContinue
+    } else {
+        Remove-ItemProperty -Path $uacPathBis -Name ConsentPromptBehaviorAdmin -EA SilentlyContinue
+    }
+}
 {% endif %}
 
 Write-Log "Premier demarrage OSIRIS termine."
