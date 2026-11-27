@@ -608,17 +608,52 @@ cat > /etc/krb5.conf << 'KRBEOF'
     dns_lookup_kdc = true
 KRBEOF
 
-# Jonction au domaine
-{% if machine.ou %}
-printf '%s' {{ profile.domain_join_password | bash_squote }} | realm join \
+# 1. Le domaine en « .local » doit partir au DNS. systemd-resolved reserve les
+#    noms en .local au reseau local (mDNS) : sans domaine de routage, realm ne
+#    trouvait pas le domaine (« No such realm found », vrai PC, 27/11). Le
+#    domaine de routage « ~domaine » est pose tout de suite, puis a chaque
+#    connexion reseau (filaire, wifi, renouvellement DHCP) par NetworkManager.
+_dom_routage='~{{ profile.domain | lower }}'
+mkdir -p /etc/NetworkManager/dispatcher.d
+cat > /etc/NetworkManager/dispatcher.d/50-osiris-domaine-ad << DISPEOF
+#!/bin/sh
+# OSIRIS : le domaine AD ({{ profile.domain | lower }}) est demande au DNS, jamais au reseau local.
+case "\$2" in up|dhcp4-change|dhcp6-change|connectivity-change) ;; *) exit 0 ;; esac
+[ -n "\$1" ] && [ "\$1" != lo ] || exit 0
+_actuels=\$(resolvectl domain "\$1" 2>/dev/null | sed 's/^[^:]*://')
+case " \$_actuels " in *" $_dom_routage "*) exit 0 ;; esac
+resolvectl domain "\$1" \$_actuels '$_dom_routage'
+DISPEOF
+chmod 755 /etc/NetworkManager/dispatcher.d/50-osiris-domaine-ad
+_if_route=$(ip -o route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}') || true
+[ -n "$_if_route" ] && /etc/NetworkManager/dispatcher.d/50-osiris-domaine-ad "$_if_route" up || true
+
+# 2. Jonction en LDAPS. Sur Ubuntu recent, adcli signe sa connexion LDAP en
+#    GSS-SPNEGO, que le controleur refuse (« Can't contact LDAP server » juste
+#    apres « Using GSS-SPNEGO for SASL bind ») ; en LDAPS il passe en GSSAPI et
+#    la jonction reussit. Le certificat du controleur n'est PAS verifie, et
+#    seulement le temps de la jonction : le mot de passe du compte de jonction
+#    passe par Kerberos, pas par cette connexion. Fichier restaure juste apres.
+_ldap_conf=/etc/ldap/ldap.conf
+mkdir -p /etc/ldap
+_ldap_conf_existait=false
+[ -f "$_ldap_conf" ] && { cp -p "$_ldap_conf" "$_ldap_conf.osiris-avant-jonction"; _ldap_conf_existait=true; }
+echo 'TLS_REQCERT never' >> "$_ldap_conf"
+
+# Jonction au domaine. La sortie de realm est GARDEE et remontee a OSIRIS en cas
+# d'echec : au premier essai sur un vrai PC (27/11), elle partait dans le journal
+# du poste et OSIRIS ne disait que « echec », sans la cause.
+_jonction_sortie=$(printf '%s' {{ profile.domain_join_password | bash_squote }} | realm join --verbose --use-ldaps \
     --user={{ profile.domain_join_user | bash_squote }} \
-    --computer-ou={{ machine.ou | bash_squote }} \
-    {{ profile.domain }} 2>&1
-{% else %}
-printf '%s' {{ profile.domain_join_password | bash_squote }} | realm join \
-    --user={{ profile.domain_join_user | bash_squote }} \
-    {{ profile.domain }} 2>&1
-{% endif %}
+    {% if machine.ou %}--computer-ou={{ machine.ou | bash_squote }} {% endif %}{{ profile.domain }} 2>&1) || true
+echo "$_jonction_sortie"
+
+# Verification du certificat retablie, que la jonction ait reussi ou non.
+if [ "$_ldap_conf_existait" = true ]; then
+    mv -f "$_ldap_conf.osiris-avant-jonction" "$_ldap_conf"
+else
+    rm -f "$_ldap_conf"
+fi
 
 if realm list 2>/dev/null | grep -q "{{ profile.domain }}"; then
     _log "Jonction AD reussie"
@@ -626,8 +661,16 @@ if realm list 2>/dev/null | grep -q "{{ profile.domain }}"; then
     # Login sans suffixe @domaine (utilisateur au lieu de utilisateur@domain.local)
     sed -i 's/use_fully_qualified_names = True/use_fully_qualified_names = False/' /etc/sssd/sssd.conf
 
-    # Creation automatique du dossier home au premier login
-    echo "session optional pam_mkhomedir.so skel=/etc/skel umask=0077" >> /etc/pam.d/common-session
+    # 3. sssd : meme refus du GSS-SPNEGO qu'adcli (« Offline » sinon). En GSSAPI
+    #    sur le LDAP classique il passe, sans certificat. Une seule fois.
+    grep -q '^ldap_sasl_mech' /etc/sssd/sssd.conf \
+        || sed -i '/^\[domain\//a ldap_sasl_mech = GSSAPI' /etc/sssd/sssd.conf
+
+    # Creation automatique du dossier home au premier login (profil PAM
+    # d'Ubuntu ; ligne ajoutee a la main seulement s'il n'existe pas).
+    pam-auth-update --enable mkhomedir > /dev/null 2>&1 \
+        || grep -q pam_mkhomedir /etc/pam.d/common-session \
+        || echo "session optional pam_mkhomedir.so skel=/etc/skel umask=0077" >> /etc/pam.d/common-session
 
 {% if poste_physique %}
     # Poste : AUCUN compte du domaine n'a sudo d'office, pas meme les Domain
@@ -657,10 +700,22 @@ if realm list 2>/dev/null | grep -q "{{ profile.domain }}"; then
 {% endif %}
 
     systemctl restart sssd
+    # sssd met quelques secondes a joindre le domaine : on l'attend (2 min max)
+    # pour que le rapport dise s'il est vraiment en ligne.
+    for _i in $(seq 1 24); do
+        sssctl domain-status {{ profile.domain | lower }} -o 2>/dev/null | grep -q 'Online' && break
+        sleep 5
+    done
 
     _log "Connexion AD disponible - login : utilisateur (sans @{{ profile.domain }})"
 else
-    _log "ECHEC jonction AD - verifier que le DNS resout {{ profile.domain }} et que les identifiants sont corrects"
+    _log "ECHEC jonction AD a {{ profile.domain }} - reponse de realm ci-dessous"
+    # Les dernieres lignes disent la cause (droits, mot de passe, heure, DNS...).
+    # realm n'y ecrit jamais le mot de passe.
+    printf '%s\n' "$_jonction_sortie" | grep -v '^[[:space:]]*$' | tail -n 8 | while IFS= read -r _l; do
+        _log "  realm : $_l"
+    done
+    _log "  heure du poste : $(date '+%d/%m/%Y %H:%M:%S %Z') ; {{ profile.domain }} resolu en : $(getent hosts {{ profile.domain }} | awk '{print $1}' | tr '\n' ' ' || true)"
 fi
 {% elif profile.join_domain %}
 # Jonction demandee par le profil, mais impossible a tenter : on le DIT. Avant,
@@ -1478,7 +1533,11 @@ fi
 # Jonction domaine AD
 {% if profile.domain and profile.domain_join_user and profile.domain_join_password %}
 if realm list 2>/dev/null | grep -q "{{ profile.domain }}"; then
-    _add_test "Jonction domaine AD" true "{{ profile.domain }}"
+    if sssctl domain-status {{ profile.domain | lower }} -o 2>/dev/null | grep -q 'Online'; then
+        _add_test "Jonction domaine AD" true "{{ profile.domain }} (sssd en ligne)"
+    else
+        _add_test "Jonction domaine AD" false "Machine jointe, mais sssd hors ligne : les comptes du domaine ne peuvent pas se connecter"
+    fi
 else
     _add_test "Jonction domaine AD" false "Domaine non trouve dans realm list"
 fi

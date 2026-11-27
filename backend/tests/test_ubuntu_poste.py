@@ -554,3 +554,48 @@ def test_le_groupe_sudo_du_domaine_arrive_dans_le_script(client):
                     join_domain=True, domain_config_id=dc.id)
         s.add(p); s.commit(); s.refresh(p)
         assert main._profile_for_template(p, s)["linux_sudo_group"] == "hc-g-sudo"
+
+
+# ── Jonction AD sur un vrai PC (27/11) : trois murs trouvés sur le terrain ───
+
+def test_le_domaine_local_est_route_vers_le_dns_et_pas_le_mdns():
+    """« No such realm found » : systemd-resolved garde les .local pour le mDNS."""
+    s = _firstboot_durci(**_JOINT)
+    assert "_dom_routage='~humans.local'" in s
+    assert "dispatcher.d/50-osiris-domaine-ad" in s
+    assert s.index("_dom_routage=") < s.index("realm join")
+
+
+def test_la_jonction_passe_en_ldaps_et_la_verification_tls_est_retablie():
+    s = _firstboot_durci(**_JOINT)
+    assert "realm join --verbose --use-ldaps" in s
+    avant, apres = s.index("echo 'TLS_REQCERT never'"), s.index('mv -f "$_ldap_conf.osiris-avant-jonction"')
+    assert avant < s.index("realm join") < apres
+    # Restauration AVANT le test de réussite : elle a lieu même si la jonction échoue.
+    assert apres < s.index('if realm list 2>/dev/null | grep -q "humans.local"; then\n    _log "Jonction AD reussie"')
+
+
+def test_sssd_passe_en_gssapi_et_le_rapport_exige_qu_il_soit_en_ligne():
+    s = _firstboot_durci(**_JOINT)
+    assert "ldap_sasl_mech = GSSAPI" in s
+    assert "pam-auth-update --enable mkhomedir" in s
+    assert "sssd hors ligne" in s
+
+
+def test_l_echec_de_jonction_remonte_la_reponse_de_realm():
+    s = _firstboot_durci(**_JOINT)
+    assert '_log "  realm : $_l"' in s and "realm n'y ecrit jamais le mot de passe" in s
+
+
+def test_la_commande_de_jonction_avec_ou_reste_une_seule_commande(tmp_path):
+    s = _firstboot_durci(**_JOINT)
+    s2 = main._firstboot_linux_content(
+        hostname="HCKLTEST01", mac="525400000001", ou="OU=Linux,DC=humans,DC=local",
+        profile_ctx={"os": "ubuntu", "default_user": "osiris", "machine_type": "workstation",
+                     "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0,
+                     "set_root_password": True, **_JOINT},
+        linux_apps=[], zabbix=None, osiris_url="http://osiris.test", poste_physique=True)
+    for script in (s, s2):
+        ligne = script[script.index("_jonction_sortie=$("):script.index("|| true", script.index("_jonction_sortie=$("))]
+        assert "\\ " not in ligne.replace("\\\n", "")   # aucune barre suivie d'espace
+    assert "--computer-ou='OU=Linux,DC=humans,DC=local' humans.local" in s2
