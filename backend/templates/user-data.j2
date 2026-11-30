@@ -61,7 +61,9 @@ autoinstall:
     - curl -sf -X POST '{{ status_url }}?status=deploying' || true
   late-commands:
     - curl -sf -o /target/usr/local/bin/osiris-firstboot.sh '{{ osiris_url }}/firstboot-ubuntu/{{ mac }}'
-    - chmod +x /target/usr/local/bin/osiris-firstboot.sh
+    # 700 : le script porte des secrets (compte de jonction AD, mot de passe
+    # TeamViewer, ID d'affectation) ; en 755 tout compte du poste le lisait.
+    - chmod 700 /target/usr/local/bin/osiris-firstboot.sh
     # TimeoutStartSec=infinity : un premier demarrage installe des paquets et joint
     # un domaine, il depasse les 90 s du delai par defaut d'une unite oneshot.
     - printf '[Unit]\nDescription=OSIRIS First Boot\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/osiris-firstboot.sh\nRemainAfterExit=yes\nTimeoutStartSec=infinity\n[Install]\nWantedBy=multi-user.target\n' > /target/etc/systemd/system/osiris-firstboot.service

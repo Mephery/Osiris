@@ -66,7 +66,9 @@ def test_le_script_est_ecrit_par_cloud_init_lui_meme(user_data):
     doc = yaml.safe_load(user_data)
     fichier = next(f for f in doc["write_files"]
                    if f["path"] == "/usr/local/bin/osiris-firstboot.sh")
-    assert fichier["permissions"] == "0755", "le script doit être exécutable"
+    # Exécutable par root, et par lui SEUL : le script porte des secrets
+    # (compte de jonction AD, accès TeamViewer). En 0755, tout compte le lisait.
+    assert fichier["permissions"] == "0700", "exécutable par root, illisible pour les autres"
     assert fichier["encoding"] == "b64"
 
 

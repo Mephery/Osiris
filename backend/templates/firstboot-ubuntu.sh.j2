@@ -2128,3 +2128,12 @@ fi
 # est lance directement par runcmd. Sans le `|| true`, cet echec de fin
 # declenchait le piege d'erreur APRES le « deployed » et le transformait en echec.
 systemctl disable osiris-firstboot.service 2>/dev/null || true
+
+# Le script porte des secrets (compte de jonction AD, acces TeamViewer) : il ne
+# reste pas sur le poste une fois le deploiement reussi. Apres un echec, on le
+# garde (lisible par root seul) pour pouvoir le relancer en depannage. `rm` et
+# pas `shred` : bash lit encore ce fichier, et le reecrire lui ferait executer
+# n'importe quoi ; le fichier ouvert reste lisible par bash jusqu'a la fin.
+if [ "$_osiris_failed" -eq 0 ]; then
+    rm -f /usr/local/bin/osiris-firstboot.sh 2>/dev/null || true
+fi

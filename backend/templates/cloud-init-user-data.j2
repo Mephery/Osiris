@@ -71,7 +71,7 @@ packages:
 # bash a l'indentation du YAML.
 write_files:
   - path: /usr/local/bin/osiris-firstboot.sh
-    permissions: '0755'
+    permissions: '0700'
     encoding: b64
     content: {{ firstboot_b64 }}
 {% endif %}
@@ -80,7 +80,7 @@ runcmd:
   - curl -sf -m 15 -X POST '{{ osiris_url }}/machines/{{ mac }}/status?status=deploying' || true
 {% if not firstboot_b64 %}
   - curl -sf -o /usr/local/bin/osiris-firstboot.sh '{{ osiris_url }}/firstboot-ubuntu/{{ mac }}'
-  - chmod +x /usr/local/bin/osiris-firstboot.sh
+  - chmod 700 /usr/local/bin/osiris-firstboot.sh
 {% endif %}
   - /usr/local/bin/osiris-firstboot.sh
 
