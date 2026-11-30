@@ -19,12 +19,14 @@ export type BrouillonOrg = Pick<Organization, 'name' | 'webhook_url' | 'zabbix_s
   bios_password: string
   /** Écriture seule : vide = inchangé. */
   withsecure_voucher: string
+  /** Écriture seule : vide = inchangé. */
+  teamviewer_assignment: string
 }
 
 export const brouillonDe = (o: Organization): BrouillonOrg => ({
   name: o.name, webhook_url: o.webhook_url, zabbix_server: o.zabbix_server,
   mac_prefix: o.mac_prefix, withsecure_profile_id: o.withsecure_profile_id,
-  bios_password: '', withsecure_voucher: '',
+  bios_password: '', withsecure_voucher: '', teamviewer_assignment: '',
 })
 
 /** Le PATCH à envoyer : seulement ce qui a changé. Un champ inchangé n'est pas
@@ -37,5 +39,6 @@ export const changementsOrg = (o: Organization, b: BrouillonOrg): OrganizationPa
   }
   if (b.bios_password) patch.bios_password = b.bios_password
   if (b.withsecure_voucher.trim()) patch.withsecure_voucher = b.withsecure_voucher.trim()
+  if (b.teamviewer_assignment.trim()) patch.teamviewer_assignment = b.teamviewer_assignment.trim()
   return patch
 }

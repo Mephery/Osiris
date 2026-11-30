@@ -230,27 +230,6 @@ curl -s -X POST "$osiris_url/machines/$_osiris_mac/hardware" \
     -d "{\"serial\":\"$HW_SERIAL\",\"model\":\"$HW_MODEL\",\"ram_gb\":$HW_RAM_GB}" || true
 _log "Inventaire envoye a OSIRIS"
 
-{% if tv_password %}
-_log "Installation de TeamViewer Host..."
-wget -q https://download.teamviewer.com/download/linux/teamviewer-host_amd64.deb \
-     -O /tmp/osiris-tv.deb
-apt-get install -y /tmp/osiris-tv.deb
-rm -f /tmp/osiris-tv.deb
-
-systemctl enable teamviewerd
-systemctl start teamviewerd
-
-_log "Attente du daemon TeamViewer..."
-for i in $(seq 1 10); do
-    sleep 3
-    if teamviewer info 2>/dev/null | grep -q "TeamViewer ID"; then
-        break
-    fi
-done
-
-teamviewer passwd {{ tv_password | bash_squote }}
-_log "TeamViewer configure - ID : $(teamviewer info 2>/dev/null | grep 'TeamViewer ID' | awk '{print $NF}')"
-{% endif %}
 
 {% if linux_apps %}
 # ── Logiciels du catalogue ────────────────────────────────────────────────────
@@ -384,6 +363,68 @@ X-GNOME-Autostart-Phase=Application
 OSIRIS_PC_DESKTOP
 _log "{{ a_la_connexion | length }} outil(s) installe(s) a la premiere connexion de chaque personne : {{ a_la_connexion | map(attribute='name') | join(', ') }}"
 {% endif %}
+{% endif %}
+
+{% if teamviewer %}
+# ── TeamViewer : seul accès à distance d'un poste (entrées fermées) ───────────
+# Après le catalogue (qui l'a peut-être déjà posé) et AVANT la liste des dépôts
+# suivis par les mises à jour automatiques : le paquet déclare son propre dépôt.
+# Le résultat est ÉCRIT dans /var/lib/osiris/teamviewer, relu par le contrôle :
+# « configuré » était annoncé sans jamais lire la réponse de TeamViewer.
+install -d -m 700 /var/lib/osiris
+{% if teamviewer.installer %}
+_log "Installation de TeamViewer Host..."
+if curl -fsSL -m 300 https://download.teamviewer.com/download/linux/teamviewer-host_amd64.deb -o /tmp/osiris-tv.deb \
+        && apt-get install -y /tmp/osiris-tv.deb > /dev/null 2>&1; then
+    _log "Installe : TeamViewer Host"
+else
+    _log "ECHEC : TeamViewer Host non installe"
+fi
+rm -f /tmp/osiris-tv.deb
+{% endif %}
+if command -v teamviewer > /dev/null 2>&1; then
+    systemctl enable --now teamviewerd > /dev/null 2>&1 || true
+    for _i in $(seq 1 20); do
+        teamviewer info 2>/dev/null | grep -q "TeamViewer ID" && break
+        sleep 3
+    done
+    # Conditions d'utilisation : acceptées pour le poste, sans question.
+    teamviewer license accept > /dev/null 2>&1 \
+        || _log "AVERTISSEMENT : TeamViewer - acceptation des conditions d'utilisation non confirmee"
+{% if teamviewer.affectation %}
+    # L'ID est un secret (il inscrit des postes dans le compte du client) : il ne
+    # passe que par une variable et n'est jamais recopié dans le journal.
+    _tv_id={{ teamviewer.affectation | bash_squote }}
+    # `|| _tv_rc=$?` et pas un echec nu : le piege ERR recopierait la commande
+    # dans le journal d'OSIRIS et marquerait tout le deploiement en echec.
+    _tv_rc=0
+    _tv_sortie=$(timeout 300 teamviewer assignment --id="$_tv_id" --device-alias={{ machine.hostname | bash_squote }} --retries=3 2>&1) || _tv_rc=$?
+    _tv_sortie=${_tv_sortie//"$_tv_id"/***}
+    _tv_sortie=$(printf '%s' "$_tv_sortie" | tr -s '\n' ' ')
+    unset _tv_id
+    if [ "$_tv_rc" -eq 0 ] && printf '%s' "$_tv_sortie" | grep -qi "success"; then
+        echo affecte > /var/lib/osiris/teamviewer
+        _log "TeamViewer : poste inscrit dans le compte de l'organisation sous le nom {{ machine.hostname }}"
+    else
+        echo "echec : $_tv_sortie (code $_tv_rc)" > /var/lib/osiris/teamviewer
+        _log "ECHEC : TeamViewer - inscription dans le compte de l'organisation refusee (code $_tv_rc) : $_tv_sortie. A FAIRE : verifier l'ID d'affectation de l'organisation dans OSIRIS"
+    fi
+{% elif teamviewer.mdp %}
+    _tv_sortie=$(teamviewer passwd {{ teamviewer.mdp | bash_squote }} 2>&1 | tr -s '\n' ' ') || true
+    if printf '%s' "$_tv_sortie" | grep -qw "ok"; then
+        echo mot_de_passe > /var/lib/osiris/teamviewer
+        _log "TeamViewer : mot de passe d'acces pose (nom du poste + suffixe du profil)"
+    else
+        echo "echec : $_tv_sortie" > /var/lib/osiris/teamviewer
+        _log "ECHEC : TeamViewer - mot de passe refuse : $_tv_sortie"
+    fi
+{% else %}
+    echo installe > /var/lib/osiris/teamviewer
+{% endif %}
+    _log "TeamViewer - ID : $(teamviewer info 2>/dev/null | grep 'TeamViewer ID' | awk '{print $NF}')"
+else
+    echo "echec : TeamViewer absent" > /var/lib/osiris/teamviewer
+fi
 {% endif %}
 
 {% if poste_physique %}
@@ -1744,14 +1785,28 @@ if grep -qE '^PasswordAuthentication\s+no' /etc/ssh/sshd_config 2>/dev/null; the
 else
     _add_test "SSH - auth mot de passe" false "Toujours active"
 fi
-{% elif tv_password %}
-# Service TeamViewer : teste seulement s'il a ete installe (meme condition que
+{% elif teamviewer %}
+# TeamViewer : teste seulement s'il a ete demande (meme condition que
 # l'installation plus haut), sinon tout poste sans TeamViewer echouait.
 if systemctl is-active --quiet teamviewerd 2>/dev/null; then
     _add_test "TeamViewer" true "En cours d'execution"
 else
     _add_test "TeamViewer" false "Service inactif ou absent"
 fi
+_tv_etat=$(cat /var/lib/osiris/teamviewer 2>/dev/null) || true
+{% if teamviewer.affectation %}
+if [ "$_tv_etat" = affecte ]; then
+    _add_test "TeamViewer - inscription" true "Poste inscrit dans le compte TeamViewer de l'organisation"
+else
+    _add_test "TeamViewer - inscription" false "${_tv_etat:-non tentee}"
+fi
+{% elif teamviewer.mdp %}
+if [ "$_tv_etat" = mot_de_passe ]; then
+    _add_test "TeamViewer - acces" true "Mot de passe pose (pas d'ID d'affectation sur l'organisation)"
+else
+    _add_test "TeamViewer - acces" false "${_tv_etat:-mot de passe non pose}"
+fi
+{% endif %}
 {% endif %}
 
 {% if poste_physique %}

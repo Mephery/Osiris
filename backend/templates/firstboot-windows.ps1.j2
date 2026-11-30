@@ -797,7 +797,33 @@ if ($tvExe) {
     foreach ($p in @("HKLM:\SOFTWARE\TeamViewer", "HKLM:\SOFTWARE\WOW6432Node\TeamViewer")) {
         if (Test-Path $p) { Set-ItemProperty -Path $p -Name "LicenseAccepted" -Value 1 -Type DWord -EA SilentlyContinue }
     }
-    Write-Log "TeamViewer : installe, CLUF accepte (mot de passe a configurer manuellement)."
+{% if tv_affectation %}
+    # Inscription du poste dans le compte TeamViewer de l'organisation, sous son
+    # nom, dans le groupe que choisit la configuration de l'ID : plus de mot de
+    # passe a poser a la main. L'ID est un secret : jamais recopie dans le journal.
+    # Delai borne : `--passwd` figeait autrefois le premier demarrage.
+    $tvEtat = Join-Path $dossierOsiris "teamviewer.txt"
+    try {
+        $tvProc = Start-Process -FilePath $tvExe -PassThru -WindowStyle Hidden -ArgumentList @(
+            'assignment', '--id', '{{ tv_affectation }}', "--device-alias=$env:COMPUTERNAME", '--retries=3')
+        if (-not $tvProc.WaitForExit(300000)) {
+            Stop-Process -Id $tvProc.Id -Force -EA SilentlyContinue
+            Set-Content -LiteralPath $tvEtat -Value "echec : pas de reponse de TeamViewer en 5 min"
+            Write-Log "ECHEC : TeamViewer - inscription dans le compte de l'organisation sans reponse en 5 min. A FAIRE : ajouter le poste a la main."
+        } elseif ($tvProc.ExitCode -eq 0) {
+            Set-Content -LiteralPath $tvEtat -Value "affecte"
+            Write-Log "TeamViewer : installe, CLUF accepte, poste inscrit dans le compte de l'organisation sous le nom $env:COMPUTERNAME."
+        } else {
+            Set-Content -LiteralPath $tvEtat -Value "echec : code $($tvProc.ExitCode)"
+            Write-Log "ECHEC : TeamViewer - inscription refusee (code $($tvProc.ExitCode)). A FAIRE : verifier l'ID d'affectation de l'organisation dans OSIRIS."
+        }
+    } catch {
+        Set-Content -LiteralPath $tvEtat -Value "echec : $($_.Exception.Message)"
+        Write-Log "ECHEC : TeamViewer - inscription impossible : $($_.Exception.Message)"
+    }
+{% else %}
+    Write-Log "TeamViewer : installe, CLUF accepte (mot de passe a configurer manuellement : pas d'ID d'affectation sur l'organisation)."
+{% endif %}
 }
 
 {% if profile.join_domain and profile.wifi_ssid %}
@@ -1038,6 +1064,18 @@ try {
 } catch {
     Add-SmokeTest "TeamViewer" $false "Service introuvable"
 }
+{% if tv_affectation %}
+# Seulement si TeamViewer est la : l'ID est porte par l'organisation, pas par le
+# profil, et un profil sans TeamViewer n'a rien a inscrire.
+if (Get-Service -Name "TeamViewer" -EA SilentlyContinue) {
+$tvEtatLu = (Get-Content -LiteralPath (Join-Path $dossierOsiris "teamviewer.txt") -EA SilentlyContinue | Select-Object -First 1) -as [string]
+if ($tvEtatLu -eq "affecte") {
+    Add-SmokeTest "TeamViewer - inscription" $true "Poste inscrit dans le compte TeamViewer de l'organisation"
+} else {
+    Add-SmokeTest "TeamViewer - inscription" $false $(if ($tvEtatLu) { $tvEtatLu } else { "non tentee" })
+}
+}
+{% endif %}
 {% endif %}
 
 {% if win_apps %}

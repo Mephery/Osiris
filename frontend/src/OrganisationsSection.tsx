@@ -124,6 +124,11 @@ export function OrganisationsSection({ token, orgs, onChange }: {
                   <input value={brouillon.withsecure_profile_id} placeholder="ex : 12345678" inputMode="numeric" onChange={e => setBrouillon({ ...brouillon, withsecure_profile_id: e.target.value })} className="osiris-input text-xs font-mono w-full" />
                 </label>
               </div>
+              {/* Le compte TeamViewer du CLIENT : ses postes s'y inscrivent seuls au
+                  déploiement, dans le groupe choisi par la configuration de l'ID. */}
+              <label className={etiquette}>ID d'affectation TeamViewer — {o.has_teamviewer_assignment ? <>défini (…{o.teamviewer_assignment_fin}), coller pour remplacer</> : 'non défini : mot de passe à poser à la main'}
+                <input value={brouillon.teamviewer_assignment} placeholder="À copier depuis la console TeamViewer → Configuration du déploiement" autoComplete="off" spellCheck={false} onChange={e => setBrouillon({ ...brouillon, teamviewer_assignment: e.target.value })} className="osiris-input text-xs font-mono w-full" />
+              </label>
               <div className="flex items-center gap-2 pt-1">
                 <button type="button" onClick={() => supprimer(o)} className="text-[10px] text-red-400 hover:text-red-300 mr-auto">Supprimer l'organisation…</button>
                 <button type="button" onClick={fermer} className="osiris-btn-ghost text-xs px-3 border border-slate-700 rounded">Annuler</button>
@@ -148,6 +153,10 @@ export function OrganisationsSection({ token, orgs, onChange }: {
                   {o.has_withsecure_voucher && o.withsecure_profile_id
                     ? <span className="text-slate-400">WithSecure <span className="font-mono">…{o.withsecure_voucher_fin}</span></span>
                     : <span className="text-amber-400" title="Ses machines Windows ne peuvent pas recevoir WithSecure">Pas de licence WithSecure</span>}
+                  <span className="text-slate-700"> · </span>
+                  {o.has_teamviewer_assignment
+                    ? <span className="text-slate-400">TeamViewer <span className="font-mono">…{o.teamviewer_assignment_fin}</span></span>
+                    : <span className="text-slate-500" title="Ses postes ne s'inscrivent pas seuls dans le compte TeamViewer">TeamViewer à la main</span>}
                 </p>
               </div>
               <button type="button" onClick={() => ouvrir(o)} disabled={enEdition !== null}

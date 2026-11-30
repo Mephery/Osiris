@@ -676,7 +676,8 @@ _SEED_APPS = [
     {"name": "Paint.NET",            "winget_id": "dotPDN.PaintDotNet",                   "apt_package": "",                     "category": "tools",    "icon": "🎨"},
     {"name": "Teams",                "winget_id": "Microsoft.Teams",                      "apt_package": "",                     "category": "comm",     "icon": "💬"},
     {"name": "Signal",               "winget_id": "OpenWhisperSystems.Signal",            "apt_package": "signal-desktop",       "category": "comm",     "icon": "🔒"},
-    {"name": "TeamViewer",           "winget_id": "TeamViewer.TeamViewer",                "apt_package": "",                     "category": "remote",   "icon": "👥"},
+    {"name": "TeamViewer",           "winget_id": "TeamViewer.TeamViewer",                "apt_package": "teamviewer-host",      "category": "remote",   "icon": "👥",
+     "linux_source": "deb", "linux_repo": "https://download.teamviewer.com/download/linux/teamviewer-host_amd64.deb"},
     {"name": "Microsoft 365 (abonnement)", "winget_id": "Microsoft.Office",              "apt_package": "",                     "category": "office",   "icon": "🏢"},
     {"name": "Office 2021 (volume)", "winget_id": "",                                     "apt_package": "",                     "category": "office",   "icon": "🏢", "install_type": "exe", "installer_file": "setup_office2021.exe", "installer_config_file": "conf_office2021.xml", "install_args": "/configure conf_office2021.xml", "detect_name": "Office LTSC"},
     {"name": "Adobe Acrobat Reader", "winget_id": "Adobe.Acrobat.Reader.64-bit",          "apt_package": "",                     "category": "tools",    "icon": "📋"},
@@ -976,7 +977,10 @@ def _org_dict(o: Organization) -> dict:
             # permettent de verifier d'un coup d'oeil que c'est celle du client.
             "has_withsecure_voucher": bool(o.withsecure_voucher),
             "withsecure_voucher_fin": decrypt(o.withsecure_voucher)[-4:] if o.withsecure_voucher else "",
-            "withsecure_profile_id": o.withsecure_profile_id}
+            "withsecure_profile_id": o.withsecure_profile_id,
+            # ID d'affectation TeamViewer : même règle, secret jamais réaffiché.
+            "has_teamviewer_assignment": bool(o.teamviewer_assignment),
+            "teamviewer_assignment_fin": decrypt(o.teamviewer_assignment)[-4:] if o.teamviewer_assignment else ""}
 
 
 @app.get("/organizations", dependencies=[Depends(get_current_user)])
@@ -1024,6 +1028,13 @@ async def patch_organization(org_id: int, request: Request, current_user: User =
                 org.withsecure_voucher = encrypt(cle) if cle else ""
             if "withsecure_profile_id" in data:
                 org.withsecure_profile_id = licences.normaliser_profil(data["withsecure_profile_id"])
+            if "teamviewer_assignment" in data:
+                tv = licences.normaliser_affectation_tv(data["teamviewer_assignment"])
+                org.teamviewer_assignment = encrypt(tv) if tv else ""
+                # Qui a posé ou retiré l'ID, et quand : l'ID ouvre l'inscription de
+                # postes dans le compte TeamViewer du client. Jamais l'ID lui-même.
+                _log(session, current_user, "update_org_teamviewer",
+                     details={"organisation": org.name, "id_defini": bool(tv)})
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         if "name" in data:
@@ -3105,6 +3116,32 @@ def _osiris_url_for(session: Session, machine: Machine) -> str:
     return OSIRIS_BASE_URL
 
 
+TV_PAQUET_LINUX = "teamviewer-host"
+
+
+def _teamviewer_linux(hostname: str, profile_ctx: dict, linux_apps: list,
+                      affectation: str) -> Optional[dict]:
+    """Ce que le premier démarrage Linux fait de TeamViewer, ou None : rien.
+
+    TeamViewer est posé si le profil coche l'application (comme sous Windows) ou,
+    pour les profils d'avant, s'il porte un suffixe de mot de passe. Ensuite UNE
+    façon d'y accéder : l'ID d'affectation de l'organisation s'il existe — le poste
+    s'inscrit seul dans le compte TeamViewer du client, sans mot de passe — sinon
+    le mot de passe « NOM + suffixe ». Jamais les deux : un mot de passe commun
+    resterait une porte d'entrée que l'affectation rend inutile.
+    """
+    catalogue = any(getattr(a, "apt_package", "") == TV_PAQUET_LINUX for a in linux_apps)
+    suffixe = profile_ctx.get("tv_suffix", "") or ""
+    if not (catalogue or suffixe):
+        return None
+    return {
+        # Déjà installé par le catalogue (.deb de l'éditeur) sinon installé ici.
+        "installer": not catalogue,
+        "affectation": affectation,
+        "mdp": "" if affectation else (f"{hostname.upper()}{suffixe}" if suffixe else ""),
+    }
+
+
 def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: dict,
                              linux_apps: list, zabbix: Optional[dict],
                              osiris_url: str, post_script: str = "",
@@ -3114,7 +3151,8 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
                              swap_gb: int = SWAP_GB_DEFAUT,
                              hyperviseur: Optional[Hypervisor] = None,
                              poste_physique: bool = False,
-                             chiffrer: bool = False) -> str:
+                             chiffrer: bool = False,
+                             tv_affectation: str = "") -> str:
     """Le script de premier démarrage Linux, rendu à partir d'un contexte explicite.
 
     Volontairement sans accès à la base : le script est aussi embarqué dans le
@@ -3124,12 +3162,11 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
     rendu impossible précisément là où on en a besoin.
     """
     valider_hostname(hostname)   # jamais un nom non contrôlé dans un script root
-    tv_suffix = profile_ctx.get("tv_suffix", "")
     return jinja_env.get_template("firstboot-ubuntu.sh.j2").render(
         machine={"hostname": hostname, "mac": mac, "ou": ou,
                  "post_script": post_script},
         profile=profile_ctx,
-        tv_password=f"{hostname.upper()}{tv_suffix}" if tv_suffix else "",
+        teamviewer=_teamviewer_linux(hostname, profile_ctx, linux_apps, tv_affectation),
         linux_apps=linux_apps,
         zabbix=zabbix,
         # La liste de la FICHE. `None` = fiche antérieure à la liste : le profil
@@ -3196,6 +3233,9 @@ def _render_linux_firstboot(mac: str, jeton: Optional[str] = None) -> Response:
         hyperviseur=hyperviseur,
         poste_physique=(profile.machine_type != "server" and not machine.hypervisor_id),
         chiffrer=_chiffrer_poste_linux(profile, machine),
+        # Pas transmis aux VM : leur script voyage dans le cloud-init, stocké sur
+        # l'hyperviseur ; une VM garde le mot de passe du profil si elle en a un.
+        tv_affectation=decrypt(org.teamviewer_assignment) if org and org.teamviewer_assignment else "",
     )
     return Response(content=content, media_type="text/plain")
 
@@ -3585,6 +3625,7 @@ def get_windows_firstboot(mac: str):
         # Portes par l'organisation : ils ne dependent ni du profil ni du domaine AD.
         org = session.get(Organization, machine.organization_id) if machine.organization_id else None
         bios_password = decrypt(org.bios_password or "") if org else ""
+        tv_affectation = decrypt(org.teamviewer_assignment) if org and org.teamviewer_assignment else ""
         forced_mac = mac_from_hostname(machine.hostname, org.mac_prefix) if org else ""
         # Licences : la clé de l'organisation remplace les marqueurs. Une application
         # refusée n'est PAS installée (jamais sous la licence d'un autre client) ; le
@@ -3616,6 +3657,7 @@ def get_windows_firstboot(mac: str):
         osiris_ip=OSIRIS_IP,
         bios_password=bios_password,
         forced_mac=forced_mac,
+        tv_affectation=tv_affectation,
     )
     return Response(content=content, media_type="text/plain")
 

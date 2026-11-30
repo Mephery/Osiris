@@ -24,15 +24,21 @@ export interface Organization {
   has_withsecure_voucher: boolean;
   withsecure_voucher_fin: string;
   withsecure_profile_id: string;
+  /** ID d'affectation TeamViewer du client : jamais renvoyé en clair, comme la
+   *  clé WithSecure. Défini = ses postes s'inscrivent seuls dans son compte TeamViewer. */
+  has_teamviewer_assignment: boolean;
+  teamviewer_assignment_fin: string;
 }
 
 /** Corps d'un PATCH d'organisation. `bios_password` est en ÉCRITURE SEULE : il
  *  s'envoie mais ne fait pas partie d'`Organization`, que l'API ne renvoie jamais
  *  avec le secret en clair. Champ absent = valeur en base conservée. */
 export type OrganizationPatch = Partial<Omit<Organization,
-  'has_bios_password' | 'has_withsecure_voucher' | 'withsecure_voucher_fin'>> & {
+  'has_bios_password' | 'has_withsecure_voucher' | 'withsecure_voucher_fin' |
+  'has_teamviewer_assignment' | 'teamviewer_assignment_fin'>> & {
   bios_password?: string;
   withsecure_voucher?: string;
+  teamviewer_assignment?: string;
 };
 
 export interface DomainConfig {

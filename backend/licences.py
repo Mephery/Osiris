@@ -66,3 +66,20 @@ def refus(app, cle: str, profil: str, nom_org: str) -> str | None:
 def args_installation(app, cle: str, profil: str) -> str:
     """Arguments d'installation avec la licence de l'organisation à la place des marqueurs."""
     return (app.install_args or "").replace(MARQUEUR_CLE, cle).replace(MARQUEUR_PROFIL, profil)
+
+
+# ── TeamViewer : ID d'affectation de l'organisation ──────────────────────────
+# Chaîne longue (~190 caractères vus le 30/11) en base64 : lettres, chiffres et
+# + / = - _. Le format strict sert aussi de protection : l'ID est recopié dans un
+# script bash ET dans un script PowerShell. Les blancs (retour à la ligne d'un
+# copier-coller) sont retirés plutôt que refusés.
+_AFFECTATION_TV = re.compile(r"^[A-Za-z0-9+/=_-]{20,2000}$")
+
+
+def normaliser_affectation_tv(brut: str | None) -> str:
+    """ID d'affectation saisi → forme compacte, ou ValueError. Vide = pas d'ID."""
+    valeur = re.sub(r"\s+", "", brut or "")
+    if valeur and not _AFFECTATION_TV.match(valeur):
+        raise ValueError("ID d'affectation TeamViewer invalide : copiez-le tel quel depuis la "
+                         "console TeamViewer (Configuration du déploiement), sans guillemets")
+    return valeur

@@ -41,6 +41,11 @@ class Organization(SQLModel, table=True):
     # Voir licences.py.
     withsecure_voucher: str = Field(default="")
     withsecure_profile_id: str = Field(default="")
+    # ID d'affectation TeamViewer du client (chiffre Fernet) : le poste s'inscrit
+    # seul dans le compte TeamViewer, dans le groupe choisi par la configuration de
+    # cet ID, sans mot de passe. Vide = repli sur le mot de passe du profil
+    # (nom + suffixe) s'il en a un. Migration 0052.
+    teamviewer_assignment: str = Field(default="")
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
