@@ -262,7 +262,7 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
                 {newProfile.enable_bitlocker && (
                   <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pl-5">
                     <input type="checkbox" checked={newProfile.bitlocker_pin ?? false} onChange={e => setNewProfile({ ...newProfile, bitlocker_pin: e.target.checked })} className="accent-amber-500" />
-                    PIN a 6 chiffres (TPM+PIN - redemarrage manuel requis)
+                    PIN a 6 chiffres (TPM+PIN - demande a chaque demarrage)
                   </label>
                 )}
                 <div className="flex items-center gap-2 pt-1">
@@ -490,7 +490,7 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
                     {editingProfile.enable_bitlocker && (
                       <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pl-5">
                         <input type="checkbox" checked={editingProfile.bitlocker_pin ?? false} onChange={e => setEditingProfile({ ...editingProfile, bitlocker_pin: e.target.checked })} className="accent-amber-500" />
-                        PIN a 6 chiffres (TPM+PIN - redemarrage manuel requis)
+                        PIN a 6 chiffres (TPM+PIN - demande a chaque demarrage)
                       </label>
                     )}
                     <div className="flex items-center gap-2 pt-1">

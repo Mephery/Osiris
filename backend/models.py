@@ -132,7 +132,7 @@ class Profile(SQLModel, table=True):
     win_image: str = Field(default="")              # Golden image : nom du .wim sur le partage (vide = install.wim auto)
     win_index: int = Field(default=1)               # Index de l'édition Windows dans le WIM (1=Home, 6=Pro typiquement)
     enable_bitlocker: bool = Field(default=True)    # Activer BitLocker au premier demarrage Windows
-    bitlocker_pin: bool = Field(default=False)      # True = TPM+PIN (redemarrage manuel), False = TPM seul (auto)
+    bitlocker_pin: bool = Field(default=False)      # True = TPM+PIN (PIN demande a chaque demarrage), False = TPM seul
     network_drives: str = Field(default="")         # JSON : [{"letter":"Z","path":"\\\\srv\\share"}]
     printers: str = Field(default="")              # JSON : ["\\\\srv\\imprimante1"]
     post_script: str = Field(default="")
