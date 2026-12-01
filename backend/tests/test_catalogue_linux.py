@@ -83,8 +83,9 @@ def test_un_depot_d_editeur_est_pose_avant_la_mise_a_jour_des_index():
     s = _rendu([_app(1, "Google Chrome", "google-chrome-stable", **_DEPOT_CHROME)])
     assert "/etc/apt/keyrings/osiris-dl.google.com.gpg" in s
     assert "signed-by=/etc/apt/keyrings/osiris-dl.google.com.gpg" in s
-    assert s.index("sources.list.d/osiris-dl.google.com.list") < s.index("_apt_update ||")
-    assert s.index("_apt_update ||") < s.index("apt-get install -y google-chrome-stable")
+    maj = s.index("_apt_update ||", s.index("# ── Logiciels du catalogue"))
+    assert s.index("sources.list.d/osiris-dl.google.com.list") < maj
+    assert maj < s.index("_apt_logiciel 'Google Chrome' google-chrome-stable")
 
 
 def test_deux_applications_du_meme_depot_partagent_cle_et_fichier():
@@ -118,8 +119,9 @@ def test_ppa_snap_deb_et_premiere_connexion():
         _app(8, "nvm", "nvm", linux_source="utilisateur", linux_user_script="echo nvm"),
     ])
     assert "add-apt-repository -y -n 'ppa:ansible/ansible'" in s
-    assert "snap install obsidian --classic" in s and "snap install postman >" in s
-    assert "apt-get install -y /tmp/osiris-app-7.deb" in s
+    assert "_snap_logiciel 'Obsidian' 'obsidian' '--classic'" in s
+    assert "_snap_logiciel 'Postman' 'postman' ''" in s
+    assert "_apt_logiciel 'Agent GLPI' /tmp/osiris-app-7.deb" in s
     assert "premiere-connexion.d/app-8.sh" in s and "/etc/xdg/autostart/osiris-premiere-connexion.desktop" in s
     # Contrôle selon la source
     assert 'snap list obsidian' in s and 'dpkg -s glpi-agent' in s and "app-8.sh ]" in s
@@ -141,10 +143,41 @@ _JOINT = dict(join_domain=True, domain="humans.local", domain_join_user="j", dom
 
 def test_docker_appartient_au_groupe_ad_declare():
     s = _rendu([], **_JOINT, linux_docker_group="hc-g-docker")
-    assert "SocketGroup=%s" in s and "'hc-g-docker'" in s
-    assert "After=sssd.service" in s
+    assert "getent group 'hc-g-docker'" in s
+    # Aucun groupe AD dans le socket lui-même : systemd le résout avant sssd,
+    # même en numéro (« Failed to resolve group », HCKL116 au reboot, 01/12).
+    assert "SocketGroup=%s" not in s
+    # Un socket qui attend sssd forme un cycle avec sockets.target : systemd
+    # supprimait alors le socket Docker à chaque démarrage (HCKL116, 30/11).
+    assert "After=sssd" not in s and "Wants=sssd" not in s
     assert '_docker_attendu="hc-g-docker"' in s
     assert '_non_conforme "acces a Docker non restreint"' in s
+
+
+def test_le_socket_docker_passe_au_groupe_ad_sans_resoudre_de_nom(tmp_path):
+    """Exécute la ligne qui écrit le drop-in, puis la commande qu'il contient."""
+    import grp
+    import os
+    import shlex
+    s = _rendu([], **_JOINT, linux_docker_group="hc-g-docker")
+    debut = s.index("printf '[Socket]\\nSocketGroup=root\\nExecStartPost")
+    fin = s.index("osiris-groupe.conf\n", debut) + len("osiris-groupe.conf")
+    ligne = s[debut:fin].replace("/etc/systemd/system/docker.socket.d/osiris-groupe.conf",
+                                 str(tmp_path / "drop-in.conf"))
+    gid = os.getgid()
+    subprocess.run(["bash", "-c", f"_docker_gid={gid}\n{ligne}"], check=True)
+    contenu = (tmp_path / "drop-in.conf").read_text().splitlines()
+    assert contenu[:2] == ["[Socket]", "SocketGroup=root"]
+    assert contenu[2].startswith("ExecStartPost=/usr/bin/python3 -I -c ")
+    # La commande, telle que systemd la découpe, change bien le groupe du socket.
+    socket = tmp_path / "docker.sock"
+    socket.touch()
+    argv = shlex.split(contenu[2].removeprefix("ExecStartPost="))
+    argv = [a.replace("/run/docker.sock", str(socket)) for a in argv]
+    subprocess.run(argv, check=True)
+    assert socket.stat().st_gid == gid
+    assert f", -1, {gid})" in contenu[2]   # GID nu : aucune résolution de nom
+    assert grp.getgrgid(gid)                 # (sanity : le GID de test existe)
 
 
 def test_sans_groupe_docker_declare_seul_root_y_accede():
@@ -176,3 +209,67 @@ def test_une_entree_ancienne_est_completee_si_intacte_jamais_si_retouchee(client
     assert par_nom["Docker"].linux_source == "depot" and par_nom["Docker"].linux_post_install == "echo maison"
     assert par_nom["VS Code"].apt_package == "code-perso" and par_nom["VS Code"].linux_source == "apt"
     assert "Brave" in par_nom and "Agent GLPI" in par_nom
+
+
+# ── Délai par logiciel ────────────────────────────────────────────────────────
+# Le 30/11, le snap Spotify a figé HCKL116 : le déploiement attendait sans fin,
+# sans rien dire. Les fonctions sont extraites du script RENDU et exécutées avec
+# des doublures de snap / apt-get : c'est leur comportement qui est vérifié.
+
+def _fonctions_d_installation() -> str:
+    s = _rendu([_app(5, "Spotify", "spotify", linux_source="snap"),
+                _app(1, "VLC", "vlc", linux_source="apt")])
+    debut = s.index("_DELAI_LOGICIEL=1200")
+    fin = s.index("\n}\n", s.index("_snap_logiciel() {")) + 3
+    return s[debut:fin]
+
+
+def _executer(tmp_path, doublures: dict, appel: str) -> str:
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    for nom, corps in doublures.items():
+        f = bin_ / nom
+        f.write_text("#!/bin/bash\n" + corps + "\n")
+        f.chmod(0o755)
+    script = ("_log() { echo \"$*\"; }\n" + _fonctions_d_installation()
+              + "\n_DELAI_LOGICIEL=1\n" + appel + "\n")
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
+                       env={"PATH": f"{bin_}:/usr/bin:/bin", "TRACE": str(tmp_path / "trace")})
+    return r.stdout
+
+
+def test_un_snap_fige_est_annule_et_le_deploiement_continue(tmp_path):
+    sortie = _executer(tmp_path, {"snap": """
+case "$1" in
+  list) exit 1 ;;
+  install) echo 42 ;;
+  watch) sleep 600 ;;
+  abort) echo "abort $2" >> "$TRACE" ;;
+esac"""}, "_snap_logiciel 'Spotify' 'spotify' ''; echo SUITE")
+    assert "ECHEC : Spotify (snap spotify) - rien apres 0 min, annule" in sortie
+    assert "SUITE" in sortie
+    assert (tmp_path / "trace").read_text() == "abort 42\n", "l'operation de snapd doit etre annulee"
+
+
+def test_un_snap_installe_est_dit_installe(tmp_path):
+    sortie = _executer(tmp_path, {"snap": """
+case "$1" in
+  list) [ -e "$TRACE" ] ;;
+  install) echo 7 ;;
+  watch) touch "$TRACE" ;;
+esac"""}, "_snap_logiciel 'Spotify' 'spotify' '--classic'")
+    assert sortie.strip() == "Installe (snap) : Spotify"
+
+
+def test_un_apt_fige_est_abandonne_et_dpkg_remis_en_etat(tmp_path):
+    sortie = _executer(tmp_path, {"apt-get": "sleep 600",
+                                  "dpkg": 'echo "dpkg $*" >> "$TRACE"'},
+                       "_apt_logiciel 'Docker' docker-ce docker-ce-cli; echo SUITE")
+    assert "ECHEC : Docker - rien apres 0 min, abandonne" in sortie and "SUITE" in sortie
+    assert (tmp_path / "trace").read_text() == "dpkg --configure -a\n"
+
+
+def test_un_apt_qui_echoue_le_dit_avec_ses_paquets(tmp_path):
+    sortie = _executer(tmp_path, {"apt-get": "exit 100"},
+                       "_apt_logiciel 'Docker' docker-ce docker-ce-cli")
+    assert sortie.strip() == "ECHEC : Docker (docker-ce docker-ce-cli) non installe"

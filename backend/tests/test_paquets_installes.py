@@ -42,31 +42,25 @@ def script():
     return _script([_App()])
 
 
-def test_le_succes_nest_annonce_que_si_apt_a_reussi(script):
-    """Le cœur du mensonge : `_log \"Installe\"` doit dépendre du code de retour."""
-    bloc = script.split("Logiciels du catalogue : preparation des depots")[1].split("{% if zabbix")[0]
+# Depuis le 01/12, chaque logiciel passe par `_apt_logiciel` (délai maximal
+# compris). Son COMPORTEMENT — « Installe » seulement si apt a réussi, échec
+# nommé avec ses paquets, déploiement qui continue — est vérifié en l'exécutant
+# avec une doublure d'apt-get dans test_catalogue_linux.py. Ici : que le
+# catalogue passe bien par elle, et qu'elle ne contient ni annonce
+# inconditionnelle ni sortie du script.
 
-    assert "if apt-get install -y vlc" in bloc, \
-        "l'installation doit être testée, pas lancée puis oubliée"
-    position_log = bloc.index('_log "Installe : VLC"')
-    position_if = bloc.index("if apt-get install")
-    assert position_if < position_log, \
-        "le compte rendu de succès doit être À L'INTÉRIEUR de la branche qui réussit"
-
-
-def test_lechec_est_dit_et_nomme(script):
-    """Un échec silencieux sur un site distant est indétectable : ni console, ni SSH."""
-    assert "ECHEC : VLC" in script
-    assert "vlc" in script.split("ECHEC : VLC")[1].split("\n")[0], \
-        "le message doit nommer le paquet apt, pas seulement le libellé humain"
-
-
-def test_lechec_ninterrompt_pas_le_deploiement(script):
-    """Le reste de la configuration — supervision, /data, durcissement SSH — vaut
-    d'être appliqué même si un paquet manque."""
+def test_le_catalogue_passe_par_l_installation_controlee(script):
     bloc = script.split("Logiciels du catalogue : preparation des depots")[1]
-    assert "exit" not in bloc.split("{% if zabbix")[0].split("ECHEC : VLC")[1][:200], \
-        "un paquet manquant ne doit pas arrêter le premier démarrage"
+    assert "_apt_logiciel 'VLC' vlc" in bloc
+    assert "apt-get install -y vlc" not in bloc, "plus d'appel nu, sans contrôle ni délai"
+
+
+def test_l_installation_controlee_ne_ment_ni_ne_sort(script):
+    fonction = script[script.index("_apt_logiciel() {"):]
+    fonction = fonction[:fonction.index("\n}\n")]
+    assert '0)       _log "Installe : $_nom"' in fonction
+    assert '_log "ECHEC : $_nom ($*) non installe"' in fonction
+    assert "exit" not in fonction
 
 
 def test_la_presence_des_paquets_est_reellement_verifiee(script):

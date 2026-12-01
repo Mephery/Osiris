@@ -8,6 +8,7 @@ Trois choses que ce fichier verrouille :
 """
 import asyncio
 import os
+import re
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -437,7 +438,7 @@ def test_un_serveur_garde_son_sudo_par_cle():
 
 def test_l_administrateur_recoit_30_caracteres_apres_confirmation_d_osiris():
     s = _firstboot_durci()
-    assert "tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 30" in s
+    assert "LC_ALL=C tr -dc 'A-HJ-NP-Za-km-np-z2-9' < /dev/urandom | head -c 30" in s
     i_osiris = s.index('"$osiris_url/machines/$_osiris_mac/laps-password"')
     i_pose = s.index('printf \'%s:%s\\n\' "$_adm" "$_adm_pw" | chpasswd')
     assert i_osiris < i_pose
@@ -620,3 +621,38 @@ def test_un_poste_non_chiffre_reconstruit_quand_meme_son_initramfs():
     s = _firstboot_durci()
     i = s.index("50-osiris-plymouth.conf")
     assert "dracut -f --regenerate-all" in s[i:i + 900]
+
+
+def test_le_mot_de_passe_de_secours_n_a_aucun_caractere_ambigu():
+    """Il se tape à la main en console : 0/O, 1/l/I s'y confondent (30/11, six
+    essais ratés). L'alphabet est exécuté tel que le script l'écrit."""
+    import subprocess
+    s = _firstboot_durci()
+    cmd = re.search(r"_adm_pw=\$\((LC_ALL=C tr -dc '[^']+' < /dev/urandom \| head -c 30)\)", s).group(1)
+    tirage = subprocess.run(["bash", "-c", cmd.replace("head -c 30", "head -c 20000")],
+                            capture_output=True, text=True, check=True).stdout
+    assert len(tirage) == 20000
+    assert not set(tirage) & set("0O1lI")
+    assert len(set(tirage)) == 56, "lettres et chiffres restants : tous utilisés"
+
+
+def test_jonction_et_compte_de_secours_avant_les_logiciels():
+    """Un logiciel bloqué (snap Spotify, 30/11) laissait le poste hors domaine et
+    son compte de secours avec un mot de passe que personne ne connaissait."""
+    ctx = {"os": "ubuntu", "default_user": "osiris", "machine_type": "workstation",
+           "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0, "set_root_password": True,
+           "join_domain": True, "domain": "humans.local", "domain_join_user": "j",
+           "domain_join_password": "p"}
+    firefox = SimpleNamespace(id=1, name="Firefox", apt_package="firefox", linux_source="apt",
+                              linux_repo="", linux_repo_key="", linux_post_install="",
+                              linux_user_script="", snap_classic=False)
+    s = main._firstboot_linux_content(
+        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        linux_apps=[firefox], zabbix=None, osiris_url="http://osiris.test", poste_physique=True)
+    i_catalogue = s.index("# ── Logiciels du catalogue")
+    assert s.index("realm join") < i_catalogue
+    assert s.index('"$osiris_url/machines/$_osiris_mac/laps-password"') < i_catalogue
+    # La jonction a besoin d'index apt à jour : plus le catalogue pour les faire.
+    assert s.index("_apt_update ||") < s.index("apt-get install -y realmd")
+    # Docker reste après : il lui faut le paquet (catalogue) ET le groupe AD.
+    assert i_catalogue < s.index("# ── Docker")

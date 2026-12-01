@@ -207,7 +207,7 @@ def test_script_de_post_installation_rendu_apres_le_paquet(client, linux_setup):
         session.add(profile)
         session.commit()
     script = _firstboot(client)
-    install_pos = script.index("apt-get install -y nginx")
+    install_pos = script.index("_apt_logiciel 'Nginx test' nginx")
     hook_pos = script.index("rm /etc/nginx/sites-enabled/default")
     assert install_pos < hook_pos
 
@@ -279,7 +279,7 @@ def test_mot_de_passe_root_pose_seulement_si_osiris_confirme(client, linux_setup
     chpasswd_pos = script.index('echo "root:$_root_pw" | chpasswd')
     assert post_pos < chpasswd_pos
     # Le mot de passe n'est PAS gravé dans le script : la machine le génère
-    assert "_root_pw=$(tr -dc" in script
+    assert "_root_pw=$(LC_ALL=C tr -dc" in script
 
 
 def test_pas_de_mot_de_passe_root_par_defaut(client, linux_setup):
