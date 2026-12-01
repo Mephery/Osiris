@@ -3162,7 +3162,7 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
     rendu impossible précisément là où on en a besoin.
     """
     valider_hostname(hostname)   # jamais un nom non contrôlé dans un script root
-    return jinja_env.get_template("firstboot-ubuntu.sh.j2").render(
+    script = jinja_env.get_template("firstboot-ubuntu.sh.j2").render(
         machine={"hostname": hostname, "mac": mac, "ou": ou,
                  "post_script": post_script},
         profile=profile_ctx,
@@ -3200,6 +3200,11 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
         # le lier à la puce TPM et effacer la phrase provisoire.
         chiffrer=chiffrer,
     )
+    # « Etape 3/9 » : le total est celui des etapes REELLEMENT rendues pour cette
+    # machine (selon profil, poste ou VM...). Compte ici plutot que tenu a la
+    # main : il ne peut pas deriver quand on ajoute ou retire une etape.
+    total = len(re.findall(r"^_etape ", script, flags=re.MULTILINE))
+    return script.replace("__OSIRIS_ETAPES_TOTAL__", str(total))
 
 
 def _render_linux_firstboot(mac: str, jeton: Optional[str] = None) -> Response:
@@ -4945,6 +4950,88 @@ async def append_deploy_log(request: Request, mac: str, msg: str, jeton: Optiona
     _controler_jeton_mac(clean_mac, jeton, "log")
     line = _stamp(msg)
     with Session(engine) as session:
+        _append_log_line(session, clean_mac, _current_run(session, clean_mac), line)
+        session.commit()
+    await manager.broadcast({"mac": clean_mac, "log_line": line})
+    return {"ok": True}
+
+
+# ── Suivi de l'installeur Ubuntu (subiquity) ──────────────────────────────────
+# Entre « deploying » et le premier démarrage, l'installeur travaillait ~16 min
+# sans rien dire à OSIRIS : le journal restait muet, et un blocage ne se
+# distinguait pas d'une installation lente. L'autoinstall lui fait désormais
+# envoyer ses événements ici (`reporting: webhook`) ; on n'en garde que les
+# étapes, traduites quand on les connaît, et les échecs.
+# Liste BLANCHE, établie sur le premier vrai passage (HCKL116, 01/12) : tout
+# ce qui commence par « subiquity/ » faisait ~100 lignes (cartes réseau,
+# chaque partition, chaque commande de fin). On ne garde que les grandes
+# étapes, dans l'ordre où elles arrivent ; le reste est ignoré, sauf un échec.
+_INSTALLEUR_ETAPES = {
+    "partitioning": "partitionnement et chiffrement du disque",
+    "extract": "copie du systeme sur le disque",
+    "curthooks": "configuration du systeme installe",
+}
+_INSTALLEUR_DESCRIPTIONS = [
+    (re.compile(r"^installing system$", re.I), "debut de l'installation du systeme"),
+    (re.compile(r"^installing kernel$", re.I), "installation du noyau"),
+    (re.compile(r"^installing grub", re.I), "installation du chargeur de demarrage"),
+    (re.compile(r"^final system configuration$", re.I), "configuration finale"),
+    (re.compile(r"^installing ubuntu-desktop", re.I), "installation du bureau Ubuntu (environ 6 min)"),
+    (re.compile(r"^installing language-pack", re.I), "installation des traductions"),
+    (re.compile(r"^installing (cryptsetup|systemd-cryptsetup|tpm2-tools)$", re.I),
+     "outils de chiffrement du disque"),
+    (re.compile(r"security updates", re.I), "mises a jour de securite (quelques minutes)"),
+]
+_installeur_derniere: dict[str, str] = {}
+
+
+def _ligne_installeur(ev: dict) -> Optional[str]:
+    """La ligne de journal pour un événement de l'installeur, ou None (ignoré).
+
+    Gardés : les grandes étapes connues (liste blanche ci-dessus) et tout échec."""
+    nom = str(ev.get("name") or "")
+    desc = " ".join(str(ev.get("description") or "").split())[:200]
+    if ev.get("event_type") == "finish" and str(ev.get("result") or "").upper() == "FAIL":
+        return f"Installeur : ECHEC - {desc or nom}"
+    if ev.get("event_type") != "start" or not nom.startswith("subiquity/") or not desc:
+        return None
+    m = re.search(r"curtin install (\w+) step", desc)
+    if m:
+        texte = _INSTALLEUR_ETAPES.get(m.group(1))
+        return f"Installeur : {texte}" if texte else None
+    for motif, texte in _INSTALLEUR_DESCRIPTIONS:
+        if motif.search(desc):
+            return f"Installeur : {texte}"
+    return None
+
+
+@app.post("/machines/{mac}/installeur")
+@limiter.limit("600/minute")
+async def evenement_installeur(request: Request, mac: str,
+                               jeton: Optional[str] = Header(None, alias=jetons.ENTETE)):
+    """Événement de l'installeur Ubuntu (webhook de subiquity, cf. user-data.j2).
+
+    Même règle que les autres rappels de l'installeur (statut) : il ne porte pas
+    de jeton, accepté en transition. Une MAC inconnue est ignorée."""
+    clean_mac = validate_mac(mac)
+    _controler_jeton_mac(clean_mac, jeton, "installeur")
+    try:
+        ev = await request.json()
+    except ValueError:
+        return {"ok": False}
+    if not isinstance(ev, dict):
+        return {"ok": False}
+    logging.getLogger("osiris.installeur").info("%s : %s %s %s", clean_mac, ev.get("event_type"),
+                ev.get("name"), str(ev.get("description") or "")[:120])
+    ligne = _ligne_installeur(ev)
+    # Une étape répétée (subiquity relance certaines) ne fait qu'une ligne.
+    if not ligne or _installeur_derniere.get(clean_mac) == ligne:
+        return {"ok": True}
+    with Session(engine) as session:
+        if not session.exec(select(Machine).where(Machine.mac == clean_mac)).first():
+            return {"ok": True}
+        _installeur_derniere[clean_mac] = ligne
+        line = _stamp(ligne)
         _append_log_line(session, clean_mac, _current_run(session, clean_mac), line)
         session.commit()
     await manager.broadcast({"mac": clean_mac, "log_line": line})

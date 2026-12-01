@@ -45,6 +45,15 @@ autoinstall:
   packages:
 {% if poste %}
     - ubuntu-desktop-minimal
+{# Traductions : la langue du profil (fr_FR.UTF-8 → fr) était bien réglée,
+    mais l'ISO Server n'apporte aucun paquet de langue : le bureau restait en
+    anglais (HCKL116, 01/12). Ceux des applications (LibreOffice…) sont
+    complétés au premier démarrage. #}
+{% set langue = (profile.locale or '').split('_')[0].split('.')[0] | lower %}
+{% if langue and langue != 'en' %}
+    - language-pack-{{ langue }}
+    - language-pack-gnome-{{ langue }}
+{% endif %}
 {% endif %}
 {% if chiffrer %}
     # Sans systemd-cryptsetup et tpm2-tools, dracut construit un initramfs
@@ -57,6 +66,13 @@ autoinstall:
     - {{ pkg }}
 {% endfor %}
 {% endif %}
+  # Suivi en direct : l'installeur envoie ses étapes à OSIRIS (journal de la
+  # fiche). Sans ça, ~16 min de silence entre « deploying » et le 1er démarrage.
+  reporting:
+    osiris:
+      type: webhook
+      endpoint: {{ osiris_url }}/machines/{{ mac }}/installeur
+      level: INFO
   early-commands:
     - curl -sf -X POST '{{ status_url }}?status=deploying' || true
   late-commands:
@@ -81,6 +97,46 @@ autoinstall:
     # démarrage avant d'abandonner ; NetworkManager a le sien.
     - curtin in-target --target=/target -- systemctl disable systemd-networkd.service systemd-networkd-wait-online.service
     - curtin in-target --target=/target -- systemctl enable NetworkManager.service NetworkManager-wait-online.service
+    # L'écran de connexion ATTEND la fin du premier démarrage. Sans ça, il
+    # apparaissait au bout d'une minute : on pouvait se connecter pendant que
+    # le poste s'installait encore (jonction AD pas faite, logiciels absents),
+    # sans rien qui le dise. L'écran de démarrage reste affiché et montre
+    # l'étape en cours. Garde-fou : 40 min, puis l'écran de connexion vient
+    # quand même, avec un bandeau qui dit que l'installation n'est pas finie.
+    # Ctrl+Alt+F3 donne toujours une console.
+    - |
+      install -d /target/etc/systemd/system/gdm.service.d /target/usr/local/sbin
+      cat > /target/usr/local/sbin/osiris-attente-installation <<'OSIRIS_ATTENTE'
+      #!/bin/bash
+      # OSIRIS : l'écran de connexion attend la fin de l'installation du poste.
+      # « En cours » = l'unité du premier démarrage est encore activée (elle se
+      # désactive à sa fin, réussie ou non) et ni terminée ni plantée.
+      en_cours() {
+          [ "$(systemctl is-enabled osiris-firstboot.service 2>/dev/null)" = enabled ] || return 1
+          case "$(systemctl show -p ActiveState --value osiris-firstboot.service 2>/dev/null)" in
+              inactive|activating) return 0 ;;
+              *) return 1 ;;
+          esac
+      }
+      en_cours || exit 0
+      plymouth display-message --text="Installation du poste, ne pas eteindre - demarrage..." 2>/dev/null || true
+      limite=$(( $(date +%s) + 2400 ))
+      while en_cours; do
+          if [ "$(date +%s)" -ge "$limite" ]; then
+              install -d /etc/dconf/db/gdm.d
+              printf '%s\n' '[org/gnome/login-screen]' 'banner-message-enable=true' \
+                  "banner-message-text='Installation du poste NON TERMINEE (plus de 40 min). Ne vous connectez pas : prevenez le support informatique. Detail : Ctrl+Alt+F3.'" \
+                  > /etc/dconf/db/gdm.d/90-osiris-installation
+              dconf update 2>/dev/null || true
+              exit 0
+          fi
+          sleep 5
+      done
+      exit 0
+      OSIRIS_ATTENTE
+      chmod 755 /target/usr/local/sbin/osiris-attente-installation
+      printf '[Service]\nExecStartPre=/usr/local/sbin/osiris-attente-installation\nTimeoutStartSec=45min\n' \
+          > /target/etc/systemd/system/gdm.service.d/osiris-attente-installation.conf
 {% endif %}
 {% if chiffrer %}
     # La phrase provisoire devient un fichier de clé que l'initramfs trouve seul

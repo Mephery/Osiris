@@ -656,3 +656,25 @@ def test_jonction_et_compte_de_secours_avant_les_logiciels():
     assert s.index("_apt_update ||") < s.index("apt-get install -y realmd")
     # Docker reste après : il lui faut le paquet (catalogue) ET le groupe AD.
     assert i_catalogue < s.index("# ── Docker")
+
+
+def test_un_poste_recoit_les_traductions_de_sa_langue():
+    """fr_FR.UTF-8 était réglé mais le bureau restait en anglais : l'ISO Server
+    n'apporte aucun paquet de langue (HCKL116, 01/12)."""
+    profile = Profile(name="t", os="ubuntu", machine_type="workstation", locale="fr_FR.UTF-8")
+    contenu = main.jinja_env.get_template("user-data.j2").render(
+        machine=SimpleNamespace(hostname="HCKLTEST01", password_hash="$6$x$y"),
+        chiffrer=False, cle_provisoire="", profile=profile, ssh_pubkey="", packages=[],
+        mac="525400000001", osiris_url="http://osiris", status_url="http://osiris/s")
+    paquets = yaml.safe_load(contenu)["autoinstall"]["packages"]
+    assert {"language-pack-fr", "language-pack-gnome-fr"} <= set(paquets)
+
+
+def test_ni_un_serveur_ni_un_poste_anglais_n_en_recoivent():
+    for machine_type, locale in (("server", "fr_FR.UTF-8"), ("workstation", "en_US.UTF-8")):
+        profile = Profile(name="t", os="ubuntu", machine_type=machine_type, locale=locale)
+        contenu = main.jinja_env.get_template("user-data.j2").render(
+            machine=SimpleNamespace(hostname="H", password_hash="$6$x$y"),
+            chiffrer=False, cle_provisoire="", profile=profile, ssh_pubkey="", packages=[],
+            mac="525400000001", osiris_url="http://osiris", status_url="http://osiris/s")
+        assert "language-pack" not in contenu

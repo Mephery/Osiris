@@ -116,6 +116,28 @@ _apt_update() {
     return 1
 }
 
+# ── Etapes numerotees et ecran du poste ───────────────────────────────────────
+# « On doit toujours savoir ce qu'on attend » : chaque grande etape est numerotee
+# (« Etape 4/10 : Logiciels »), dans le journal d'OSIRIS ET sur l'ecran de
+# demarrage du poste (plymouth), que l'ecran de connexion laisse affiche jusqu'a
+# la fin (cf. osiris-attente-installation, pose par l'installeur). Le total est
+# compte par OSIRIS au rendu de ce script : il ne peut pas deriver des etapes.
+# Sur une VM (pas de plymouth), seul le journal change.
+_ETAPE_N=0
+_ETAPES_TOTAL=__OSIRIS_ETAPES_TOTAL__
+_ETAPE_LIB=""
+_ecran() {
+    command -v plymouth > /dev/null 2>&1 && plymouth --ping 2>/dev/null \
+        && plymouth display-message --text="Installation du poste, ne pas eteindre - $1" 2>/dev/null
+    return 0
+}
+_etape() {
+    _ETAPE_N=$((_ETAPE_N + 1))
+    _ETAPE_LIB="Etape $_ETAPE_N/$_ETAPES_TOTAL : $1"
+    _log "=== $_ETAPE_LIB ==="
+    _ecran "$_ETAPE_LIB"
+}
+
 echo "[$(ts)] ============================================"
 _log "OSIRIS First Boot - {{ machine.hostname }}"
 # Annonce du deploiement : c'etait l'agent qui la faisait, mais il ne porte pas
@@ -123,6 +145,8 @@ _log "OSIRIS First Boot - {{ machine.hostname }}"
 # l'ancien). Ce script, lui, porte toujours celui de ce deploiement.
 curl -s -X POST "$osiris_url/machines/$_osiris_mac/status?status=deploying" --max-time 15 > /dev/null || true
 echo "[$(ts)] ============================================"
+
+_etape "Preparation (nom, reseau, inventaire)"
 
 # ── Nom d'hote ────────────────────────────────────────────────────────────────
 # Pose en tout premier : la jonction AD, l'agent de supervision et le bail DHCP
@@ -238,6 +262,7 @@ _log "Inventaire envoye a OSIRIS"
 # connaissait (la fiche montrait encore celui du deploiement precedent, 30/11).
 
 {% if profile.join_domain and profile.domain and profile.domain_join_user and profile.domain_join_password %}
+_etape "Jonction au domaine {{ profile.domain }}"
 _log "Jonction au domaine AD : {{ profile.domain }}"
 
 # Avant le catalogue desormais : les index apt ne sont pas encore a jour.
@@ -369,6 +394,9 @@ fi
 _log "Jonction AD demandee mais NON TENTEE : domaine ou compte de jonction absent du profil"
 {% endif %}
 
+{% if profile.default_user %}
+_etape "Comptes et administrateur local"
+{% endif %}
 {% if profile.default_user %}
 # ── Compte local et acces SSH ─────────────────────────────────────────────────
 # Le compte existe deja quand la machine sort d'un installeur ou d'un cloud-init
@@ -547,24 +575,35 @@ systemctl enable osiris-rotation-admin.timer > /dev/null 2>&1 \
 {% endif %}
 
 {% if linux_apps %}
+{% set nb_logiciels = linux_apps | rejectattr('linux_source', 'equalto', 'utilisateur') | list | length %}
 # ── Logiciels du catalogue ────────────────────────────────────────────────────
 # Quatre sources (application.linux_source) : depots Ubuntu, depot de l'editeur
 # (cle + ligne « deb », ou PPA), paquet .deb, snap ; plus les outils installes
 # a la premiere connexion de chaque personne. Ordre : depots d'abord, UNE mise a
 # jour des index, puis les installations. Chaque echec est DIT et n'arrete pas
 # le deploiement (le reste de la configuration vaut d'etre applique).
+_etape "Logiciels ({{ nb_logiciels }})"
 _log "Logiciels du catalogue : preparation des depots..."
 # Delai maximal PAR logiciel. Sans lui, un telechargement fige (snap Spotify sur
 # HCKL116, 30/11) bloquait tout le deploiement, sans un mot, jusqu'a extinction :
 # ni jonction, ni securite, ni rapport. Passe ce delai, le logiciel est DIT en
 # echec et l'on passe au suivant ; le poste se termine.
 _DELAI_LOGICIEL=1200
+# Logiciel en cours, dit AVANT l'installation : un telechargement de 5 min
+# (Spotify) ne laisse plus un ecran fige sans qu'on sache sur quoi.
+_LOGICIEL_N=0
+_logiciel_en_cours() {
+    _LOGICIEL_N=$((_LOGICIEL_N + 1))
+    _log "Logiciel $_LOGICIEL_N/{{ nb_logiciels }} : $1..."
+    _ecran "$_ETAPE_LIB - $_LOGICIEL_N/{{ nb_logiciels }} $1"
+}
 # $1 = nom affiche, puis paquets (ou chemin d'un .deb). « timeout » arrete aussi
 # les processus enfants (dpkg) ; dpkg --configure -a remet la base de paquets en
 # etat pour les suivants.
 _apt_logiciel() {
     local _nom=$1 _rc=0
     shift
+    _logiciel_en_cours "$_nom"
     timeout -k 30 "$_DELAI_LOGICIEL" apt-get install -y "$@" > /dev/null 2>&1 || _rc=$?
     case $_rc in
         0)       _log "Installe : $_nom" ;;
@@ -578,6 +617,7 @@ _apt_logiciel() {
 # suivantes. On la lance sans attendre, on la surveille, et on l'ANNULE au delai.
 _snap_logiciel() {
     local _nom=$1 _snap=$2 _id="" _rc=0
+    _logiciel_en_cours "$_nom"
     if snap list "$_snap" > /dev/null 2>&1; then
         _log "Deja present (snap) : $_nom"
         return 0
@@ -715,6 +755,7 @@ _log "{{ a_la_connexion | length }} outil(s) installe(s) a la premiere connexion
 {% endif %}
 
 {% if teamviewer %}
+_etape "TeamViewer (acces a distance)"
 # ── TeamViewer : seul accès à distance d'un poste (entrées fermées) ───────────
 # Après le catalogue (qui l'a peut-être déjà posé) et AVANT la liste des dépôts
 # suivis par les mises à jour automatiques : le paquet déclare son propre dépôt.
@@ -777,6 +818,7 @@ fi
 {% endif %}
 
 {% if poste_physique %}
+_etape "Securite (mises a jour, antivirus, pare-feu)"
 # ── Mises a jour automatiques, depots des editeurs compris ────────────────────
 # unattended-upgrades ne suit par defaut que les correctifs de securite Ubuntu :
 # Chrome, VS Code, Docker... restaient a la version du deploiement. Chaque
@@ -969,6 +1011,7 @@ fi
 {% endif %}
 
 {% if chiffrer %}
+_etape "Chiffrement du disque"
 # ── Chiffrement du disque : liaison a la puce TPM{{ ' + PIN' if profile.bitlocker_pin else '' }} ───────────────────────
 # L'installation a chiffre le disque (LUKS) avec une phrase PROVISOIRE, rangee
 # dans l'initramfs pour ce seul demarrage. Ici, dans cet ordre, et chaque etape
@@ -1048,6 +1091,7 @@ fi
 {% endif %}
 
 {% if zabbix %}
+_etape "Supervision"
 # ── Supervision Zabbix ────────────────────────────────────────────────────────
 # Agent en mode ACTIF : c'est lui qui sort vers le collecteur en TCP 10051.
 # Le VLAN est isole, rien n'entre — le collecteur ne joint jamais la machine.
@@ -1125,6 +1169,25 @@ ZBXEOF
 fi
 {% endif %}
 
+_etape "Finalisation"
+
+{% if poste_physique %}
+# ── Traductions des applications installees ───────────────────────────────────
+# L'installeur a pose les traductions du systeme et du bureau ; celles des
+# applications (LibreOffice, dictionnaires...) dependent de ce qui a ete
+# installe depuis : check-language-support les liste.
+_langue=$(. /etc/default/locale 2>/dev/null; printf '%s' "${LANG%%_*}") || true
+if [ -n "$_langue" ] && [ "$_langue" != en ] && [ "$_langue" != C ] && command -v check-language-support > /dev/null 2>&1; then
+    _ecran "$_ETAPE_LIB - traductions ($_langue)"
+    _paquets_langue=$(check-language-support -l "$_langue" 2>/dev/null) || true
+    if [ -n "$_paquets_langue" ]; then
+        # shellcheck disable=SC2086
+        timeout -k 30 1200 apt-get install -y $_paquets_langue > /dev/null 2>&1 \
+            && _log "Traductions ($_langue) des applications installees" \
+            || _log "AVERTISSEMENT : traductions ($_langue) des applications incompletes"
+    fi
+fi
+{% endif %}
 
 {% if poste_physique %}
 # ── Docker : acces reserve au groupe AD declare (derogation) ──────────────────
@@ -1712,6 +1775,7 @@ _log "Script post-install de la machine termine."
 _log "Premier demarrage OSIRIS termine."
 
 # ── Smoke tests ───────────────────────────────────────────────────────────────
+_etape "Verifications finales"
 _log "Smoke tests post-deploiement..."
 _smoke_json="["
 _smoke_first=true
@@ -2246,6 +2310,14 @@ fi
 # est lance directement par runcmd. Sans le `|| true`, cet echec de fin
 # declenchait le piege d'erreur APRES le « deployed » et le transformait en echec.
 systemctl disable osiris-firstboot.service 2>/dev/null || true
+# L'ecran de connexion attendait cette fin (osiris-attente-installation) : il
+# s'ouvre maintenant. S'il s'etait ouvert au garde-fou des 40 min, son bandeau
+# « installation non terminee » est retire.
+if [ -f /etc/dconf/db/gdm.d/90-osiris-installation ]; then
+    rm -f /etc/dconf/db/gdm.d/90-osiris-installation
+    dconf update 2>/dev/null || true
+fi
+_ecran "installation terminee, ouverture de l'ecran de connexion..."
 
 # Le script porte des secrets (compte de jonction AD, acces TeamViewer) : il ne
 # reste pas sur le poste une fois le deploiement reussi. Apres un echec, on le

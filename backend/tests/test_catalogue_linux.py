@@ -258,7 +258,7 @@ case "$1" in
   install) echo 7 ;;
   watch) touch "$TRACE" ;;
 esac"""}, "_snap_logiciel 'Spotify' 'spotify' '--classic'")
-    assert sortie.strip() == "Installe (snap) : Spotify"
+    assert sortie.strip().splitlines() == ["Logiciel 1/2 : Spotify...", "Installe (snap) : Spotify"]
 
 
 def test_un_apt_fige_est_abandonne_et_dpkg_remis_en_etat(tmp_path):
@@ -272,4 +272,4 @@ def test_un_apt_fige_est_abandonne_et_dpkg_remis_en_etat(tmp_path):
 def test_un_apt_qui_echoue_le_dit_avec_ses_paquets(tmp_path):
     sortie = _executer(tmp_path, {"apt-get": "exit 100"},
                        "_apt_logiciel 'Docker' docker-ce docker-ce-cli")
-    assert sortie.strip() == "ECHEC : Docker (docker-ce docker-ce-cli) non installe"
+    assert sortie.strip().splitlines()[-1] == "ECHEC : Docker (docker-ce docker-ce-cli) non installe"
