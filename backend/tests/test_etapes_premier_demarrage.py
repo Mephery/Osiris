@@ -36,7 +36,7 @@ def _poste(apps=_APPS, **profil) -> str:
            "domain_join_password": "p", "app_ids": "", "tv_suffix": "",
            "vm_data_disk_gb": 0, "set_root_password": True, **profil}
     return main._firstboot_linux_content(
-        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        hostname="PCWSTEST01", mac="525400000001", ou="", profile_ctx=ctx,
         linux_apps=apps, zabbix=None, osiris_url="http://osiris.test",
         poste_physique=True, chiffrer=True)
 
@@ -126,7 +126,7 @@ def test_le_bandeau_du_garde_fou_est_retire_a_la_fin():
 def _late_commands(machine_type: str) -> list[str]:
     profile = Profile(name="t", os="ubuntu", machine_type=machine_type)
     contenu = main.jinja_env.get_template("user-data.j2").render(
-        machine=SimpleNamespace(hostname="HCKLTEST01", password_hash="$6$x$y"),
+        machine=SimpleNamespace(hostname="PCWSTEST01", password_hash="$6$x$y"),
         chiffrer=False, cle_provisoire="", profile=profile, ssh_pubkey="", packages=[],
         mac="52:54:00:00:00:01", osiris_url="http://osiris",
         status_url="http://osiris/machines/52:54:00:00:00:01/status")
@@ -216,7 +216,7 @@ def test_garde_fou_apres_40_min_avec_un_bandeau(tmp_path):
 def test_l_autoinstall_envoie_ses_etapes_a_osiris():
     profile = Profile(name="t", os="ubuntu", machine_type="workstation")
     contenu = main.jinja_env.get_template("user-data.j2").render(
-        machine=SimpleNamespace(hostname="HCKLTEST01", password_hash="$6$x$y"),
+        machine=SimpleNamespace(hostname="PCWSTEST01", password_hash="$6$x$y"),
         chiffrer=False, cle_provisoire="", profile=profile, ssh_pubkey="", packages=[],
         mac="525400000001", osiris_url="https://osiris.test",
         status_url="https://osiris.test/machines/525400000001/status")
@@ -225,7 +225,7 @@ def test_l_autoinstall_envoie_ses_etapes_a_osiris():
                        "endpoint": "https://osiris.test/machines/525400000001/installeur"}
 
 
-# Descriptions réellement reçues de l'installeur de HCKL116 (01/12), dans l'ordre.
+# Descriptions réellement reçues de l'installeur de PCWS116 (01/12), dans l'ordre.
 _VRAI_PASSAGE = [
     "curl -sf -X POST 'http://osiris/machines/x/status?status=deploying' || true",
     "NEW enp0s31f6", "CHANGE enp0s31f6", "restricted=False", "curtin command apt-config",
@@ -296,3 +296,16 @@ def test_installeur_d_une_machine_inconnue_ignore(client, clean_db):
     r = client.post("/machines/aabbccddee66/installeur",
                     json={"event_type": "start", "name": "subiquity/a", "description": "b"})
     assert r.status_code == 200
+
+
+def test_le_journal_est_horodate_a_l_heure_locale(monkeypatch):
+    """En UTC, le journal avait une heure de retard sur la montre (01/12)."""
+    import time
+    from datetime import datetime
+    monkeypatch.setenv("TZ", "Europe/Paris")
+    time.tzset()
+    try:
+        assert main._stamp("x") == f"[{datetime.now().strftime('%H:%M:%S')}] x"
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()

@@ -118,7 +118,7 @@ def _machine_ubuntu(mac="10e7c66ccc68", serial="5CGTEST"):
     with Session(engine) as s:
         p = Profile(name="P-Ubu", os="ubuntu", machine_type="workstation")
         s.add(p); s.commit(); s.refresh(p)
-        s.add(Machine(mac=mac, hostname="HCKLTEST", client="Acme", os="ubuntu",
+        s.add(Machine(mac=mac, hostname="PCWSTEST", client="Acme", os="ubuntu",
                       hw_serial=serial, status="pending", profile_id=p.id))
         s.commit()
 

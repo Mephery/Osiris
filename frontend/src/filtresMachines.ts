@@ -59,7 +59,7 @@ const PREMIER_DEMARRAGE_MAX = 3 * 3_600_000
 /** « Déployée » sans smoke tests depuis trop longtemps : le premier démarrage n'est
  *  pas allé au bout. WinPE poste « deployed » AVANT lui, et les smoke tests sont la
  *  dernière chose qu'il envoie — sans eux, la fiche restait verte pour un PC à
- *  moitié préparé (M2KL070, 04/11). */
+ *  moitié préparé (PCLB070, 04/11). */
 export const premierDemarrageInacheve = (m: MachineFiltrable, maintenant: number): boolean =>
   m.status === 'deployed' && !m.smoke_status && !!m.deployed_at
   && maintenant - new Date(m.deployed_at).getTime() > PREMIER_DEMARRAGE_MAX

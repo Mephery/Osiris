@@ -24,7 +24,7 @@ from models import OsImage, Profile
 def _user_data(machine_type: str, extra: str = "", chiffrer: bool = False) -> dict:
     profile = Profile(name="t", os="ubuntu", machine_type=machine_type, extra_packages=extra)
     contenu = main.jinja_env.get_template("user-data.j2").render(
-        machine=SimpleNamespace(hostname="HCKLTEST01", password_hash="$6$x$y"),
+        machine=SimpleNamespace(hostname="PCWSTEST01", password_hash="$6$x$y"),
         chiffrer=chiffrer, cle_provisoire="Cle-Provisoire_42",
         profile=profile, ssh_pubkey="", packages=[p for p in extra.split(",") if p],
         mac="52:54:00:00:00:01", osiris_url="http://osiris",
@@ -155,7 +155,7 @@ def _firstboot_poste(**profil) -> str:
            "machine_type": "workstation", "app_ids": "", "tv_suffix": "",
            "vm_data_disk_gb": 0, "set_root_password": True, **profil}
     return main._firstboot_linux_content(
-        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        hostname="PCWSTEST01", mac="525400000001", ou="", profile_ctx=ctx,
         linux_apps=[], zabbix=None, osiris_url="http://osiris.test")
 
 
@@ -198,7 +198,7 @@ def _firstboot_durci(**profil) -> str:
            "machine_type": "workstation", "app_ids": "", "tv_suffix": "",
            "vm_data_disk_gb": 0, "set_root_password": True, **profil}
     return main._firstboot_linux_content(
-        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        hostname="PCWSTEST01", mac="525400000001", ou="", profile_ctx=ctx,
         linux_apps=[], zabbix=None, osiris_url="http://osiris.test",
         poste_physique=True)
 
@@ -267,7 +267,7 @@ def _machine_ubuntu(session, *, hypervisor_id=None):
     from models import Machine
     p = Profile(name="poste", os="ubuntu", machine_type="workstation", join_domain=False)
     session.add(p); session.commit(); session.refresh(p)
-    m = Machine(mac="525400000077", hostname="HCKLTEST77", client="test",
+    m = Machine(mac="525400000077", hostname="PCWSTEST77", client="test",
                 os="ubuntu", profile_id=p.id, hypervisor_id=hypervisor_id)
     session.add(m); session.commit()
     return m.mac
@@ -334,7 +334,7 @@ def test_l_installateur_recoit_une_phrase_differente_a_chaque_fois(client, monke
     with Session(engine) as s:
         p = Profile(name="poste", os="ubuntu", machine_type="workstation", join_domain=False)
         s.add(p); s.commit(); s.refresh(p)
-        s.add(Machine(mac="525400000078", hostname="HCKLTEST78", client="test", os="ubuntu",
+        s.add(Machine(mac="525400000078", hostname="PCWSTEST78", client="test", os="ubuntu",
                       profile_id=p.id, password_hash="$6$x$y")); s.commit()
     monkeypatch.setattr(main, "_exiger_fenetre_de_deploiement", lambda *a: None)
     lire = lambda: yaml.safe_load(client.get("/cloud-init/525400000078/user-data").text)
@@ -362,7 +362,7 @@ def _firstboot_chiffre(pin: bool) -> str:
            "vm_data_disk_gb": 0, "set_root_password": True,
            "enable_bitlocker": True, "bitlocker_pin": pin}
     return main._firstboot_linux_content(
-        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        hostname="PCWSTEST01", mac="525400000001", ou="", profile_ctx=ctx,
         linux_apps=[], zabbix=None, osiris_url="http://osiris.test",
         poste_physique=True, chiffrer=True)
 
@@ -591,7 +591,7 @@ def test_l_echec_de_jonction_remonte_la_reponse_de_realm():
 def test_la_commande_de_jonction_avec_ou_reste_une_seule_commande(tmp_path):
     s = _firstboot_durci(**_JOINT)
     s2 = main._firstboot_linux_content(
-        hostname="HCKLTEST01", mac="525400000001", ou="OU=Linux,DC=humans,DC=local",
+        hostname="PCWSTEST01", mac="525400000001", ou="OU=Linux,DC=acme,DC=local",
         profile_ctx={"os": "ubuntu", "default_user": "osiris", "machine_type": "workstation",
                      "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0,
                      "set_root_password": True, **_JOINT},
@@ -599,13 +599,13 @@ def test_la_commande_de_jonction_avec_ou_reste_une_seule_commande(tmp_path):
     for script in (s, s2):
         ligne = script[script.index("_jonction_sortie=$("):script.index("|| true", script.index("_jonction_sortie=$("))]
         assert "\\ " not in ligne.replace("\\\n", "")   # aucune barre suivie d'espace
-    assert "--computer-ou='OU=Linux,DC=humans,DC=local' humans.local" in s2
+    assert "--computer-ou='OU=Linux,DC=acme,DC=local' humans.local" in s2
 
 
 def test_le_poste_demarre_en_graphique_avec_la_case_du_pin():
     """PIN demandé en mode texte au milieu des messages (vrai PC, 27/11)."""
     s = main._firstboot_linux_content(
-        hostname="HCKLTEST01", mac="525400000001", ou="",
+        hostname="PCWSTEST01", mac="525400000001", ou="",
         profile_ctx={"os": "ubuntu", "default_user": "osiris", "machine_type": "workstation",
                      "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0, "join_domain": False,
                      "set_root_password": True, "enable_bitlocker": True, "bitlocker_pin": True},
@@ -647,7 +647,7 @@ def test_jonction_et_compte_de_secours_avant_les_logiciels():
                               linux_repo="", linux_repo_key="", linux_post_install="",
                               linux_user_script="", snap_classic=False)
     s = main._firstboot_linux_content(
-        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        hostname="PCWSTEST01", mac="525400000001", ou="", profile_ctx=ctx,
         linux_apps=[firefox], zabbix=None, osiris_url="http://osiris.test", poste_physique=True)
     i_catalogue = s.index("# ── Logiciels du catalogue")
     assert s.index("realm join") < i_catalogue
@@ -660,10 +660,10 @@ def test_jonction_et_compte_de_secours_avant_les_logiciels():
 
 def test_un_poste_recoit_les_traductions_de_sa_langue():
     """fr_FR.UTF-8 était réglé mais le bureau restait en anglais : l'ISO Server
-    n'apporte aucun paquet de langue (HCKL116, 01/12)."""
+    n'apporte aucun paquet de langue (PCWS116, 01/12)."""
     profile = Profile(name="t", os="ubuntu", machine_type="workstation", locale="fr_FR.UTF-8")
     contenu = main.jinja_env.get_template("user-data.j2").render(
-        machine=SimpleNamespace(hostname="HCKLTEST01", password_hash="$6$x$y"),
+        machine=SimpleNamespace(hostname="PCWSTEST01", password_hash="$6$x$y"),
         chiffrer=False, cle_provisoire="", profile=profile, ssh_pubkey="", packages=[],
         mac="525400000001", osiris_url="http://osiris", status_url="http://osiris/s")
     paquets = yaml.safe_load(contenu)["autoinstall"]["packages"]

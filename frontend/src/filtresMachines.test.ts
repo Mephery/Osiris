@@ -42,7 +42,7 @@ describe('correspondDate', () => {
 })
 
 describe('premierDemarrageInacheve', () => {
-  it("une machine déployée sans smoke tests depuis plus de 3 h n'a pas fini (M2KL070)", () => {
+  it("une machine déployée sans smoke tests depuis plus de 3 h n'a pas fini (PCLB070)", () => {
     const m = { status: 'deployed', smoke_status: '', deployed_at: ilY(60 * 24 * 9) }
     expect(premierDemarrageInacheve(m, MAINTENANT)).toBe(true)
     expect(raisonATraiter(m, MAINTENANT)).toBe('premier démarrage inachevé')

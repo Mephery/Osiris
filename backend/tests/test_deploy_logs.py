@@ -170,7 +170,7 @@ def test_la_liberation_du_dongle_est_journalisee(client, test_machine, admin_hea
 # ── Fuseau horaire ─────────────────────────────────────────────────────────
 
 def test_la_colonne_timestamp_est_en_utc_comme_le_texte(client, test_machine):
-    """Le texte de la ligne est horodaté en UTC ; la colonne doit l'être aussi.
+    """La colonne est en UTC ; le texte de la ligne, à l'heure locale (depuis le 01/12).
 
     La colonne Postgres est un TIMESTAMP WITHOUT TIME ZONE : y écrire un datetime
     *avisé* le fait convertir vers le fuseau de la session, donc en heure locale.
@@ -189,4 +189,6 @@ def test_la_colonne_timestamp_est_en_utc_comme_le_texte(client, test_machine):
     _post(client, MAC, "Montage SMB")
     with Session(engine) as session:
         ligne = session.exec(select(DeployLogLine).where(DeployLogLine.mac == MAC)).one()
-    assert ligne.timestamp.strftime("%H:%M:%S") == ligne.line[1:9]   # "[HH:MM:SS] ..."
+    # Le TEXTE est à l'heure locale (lu par l'exploitant, 01/12), la colonne en UTC.
+    locale = ligne.timestamp.replace(tzinfo=timezone.utc).astimezone()
+    assert locale.strftime("%H:%M:%S") == ligne.line[1:9]   # "[HH:MM:SS] ..."

@@ -136,7 +136,7 @@ def test_la_liste_dit_ou_s_est_arrete_un_premier_demarrage(client, admin_token, 
 
 def test_un_installeur_n_est_plus_attendu_avec_sa_descendance():
     """`Start-Process -Wait` attend aussi les descendants : WithSecure installé et
-    mis à jour, le firstboot de M2KL070 est pourtant resté figé jusqu'à ce qu'on
+    mis à jour, le firstboot de PCLB070 est pourtant resté figé jusqu'à ce qu'on
     éteigne le PC le lendemain (diagnostic du 13/11 : aucun redémarrage)."""
     script = _rendre([WS, _app(id=3, name="Office", install_type="exe",
                                 installer_file="s.exe", install_args="/configure c.xml")])

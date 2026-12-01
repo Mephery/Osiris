@@ -40,7 +40,7 @@ def _est_erreur_identifiants(message: str) -> bool:
     "Le domaine specifie n'existe pas ou n'a pas pu etre contacte.",
     "The specified domain either does not exist or could not be contacted.",
     # Piège : un hostname qui contient le code d'erreur des identifiants.
-    "L'ordinateur « M2KL1326 » n'a pas pu joindre le domaine : injoignable.",
+    "L'ordinateur « PCLB1326 » n'a pas pu joindre le domaine : injoignable.",
 ])
 def test_une_panne_reseau_est_rejouee(message):
     assert not _est_erreur_identifiants(message)

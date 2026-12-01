@@ -20,7 +20,7 @@ export const compteSaisiDansLeProfil = (fiche: DomainConfig | undefined): boolea
   !fiche?.join_user
 
 /** Libellé d'une fiche dans la liste : l'organisation d'abord, c'est par elle
- *  qu'on cherche (« le domaine de Plénitude »), puis le domaine lui-même. */
+ *  qu'on cherche (« le domaine de Pléiade »), puis le domaine lui-même. */
 export const libelleFiche = (fiche: DomainConfig, organisations: Organization[]): string => {
   const org = organisations.find(o => o.id === fiche.organization_id)?.name
   const nom = fiche.name && fiche.name !== org ? ` (${fiche.name})` : ''

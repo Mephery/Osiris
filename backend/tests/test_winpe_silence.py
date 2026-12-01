@@ -35,12 +35,12 @@ def _pc(org_webhook: str = ""):
     with Session(engine) as s:
         s.add(OsImage(name="Win11", version="25H2", os="windows",
                       iso_url="file:///tmp/x.iso", status="ready"))
-        org = Organization(name="Francas", slug="francas", webhook_url=org_webhook)
+        org = Organization(name="Orion", slug="orion", webhook_url=org_webhook)
         p = Profile(name="P-Win", os="windows", locale="fr-FR")
         s.add(org)
         s.add(p)
         s.commit()
-        s.add(Machine(mac=MAC, hostname="FRCLCL04", client="Francas", os="windows",
+        s.add(Machine(mac=MAC, hostname="FRCLCL04", client="Orion", os="windows",
                       status="pending", profile_id=p.id, organization_id=org.id,
                       hw_serial="1H861365MD"))
         s.commit()
@@ -227,14 +227,14 @@ def test_webhook_recoit_une_machine_lisible(client, bail):
 
 def test_mode_diagnostic_seulement_pour_le_pc_liste(client, bail, tmp_path, monkeypatch):
     liste = tmp_path / "winpe-diagnostic"
-    liste.write_text("# tour Plenitude\nAA:BB:CC:00:11:22\n")
+    liste.write_text("# tour Pleiade\nAA:BB:CC:00:11:22\n")
     monkeypatch.setattr(main, "WINPE_DIAGNOSTIC", str(liste))
     _pc()
 
     r = client.get("/boot", params={"mac": MAC_FIL})
     assert "wimboot pause" not in r.text           # pas listé : démarrage normal
 
-    liste.write_text(f"{MAC_FIL}   # tour Plenitude\n")   # relu sans redémarrage
+    liste.write_text(f"{MAC_FIL}   # tour Pleiade\n")   # relu sans redémarrage
     r = client.get("/boot", params={"mac": MAC_FIL})
     assert "/static/wimboot pause\n" in r.text
     assert "MODE DIAGNOSTIC" in r.text
@@ -261,7 +261,7 @@ def test_mode_diagnostic_bootmgr_classique(client, bail, tmp_path, monkeypatch):
     liste.write_text(f"{MAC_FIL}   # sans option\n")
     assert "bootx64.efi" not in client.get("/boot", params={"mac": MAC_FIL}).text
 
-    liste.write_text(f"{MAC_FIL} classique  # tour Plenitude\n")
+    liste.write_text(f"{MAC_FIL} classique  # tour Pleiade\n")
     r = client.get("/boot", params={"mac": MAC_FIL}).text
     assert "/static/wimboot pause\n" in r
     lignes = r.splitlines()

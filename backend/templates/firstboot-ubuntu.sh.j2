@@ -585,7 +585,7 @@ systemctl enable osiris-rotation-admin.timer > /dev/null 2>&1 \
 _etape "Logiciels ({{ nb_logiciels }})"
 _log "Logiciels du catalogue : preparation des depots..."
 # Delai maximal PAR logiciel. Sans lui, un telechargement fige (snap Spotify sur
-# HCKL116, 30/11) bloquait tout le deploiement, sans un mot, jusqu'a extinction :
+# PCWS116, 30/11) bloquait tout le deploiement, sans un mot, jusqu'a extinction :
 # ni jonction, ni securite, ni rapport. Passe ce delai, le logiciel est DIT en
 # echec et l'on passe au suivant ; le poste se termine.
 _DELAI_LOGICIEL=1200

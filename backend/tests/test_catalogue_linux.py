@@ -30,7 +30,7 @@ def _rendu(apps, **profil) -> str:
            "join_domain": False, "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0,
            "set_root_password": True, **profil}
     return main._firstboot_linux_content(
-        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        hostname="PCWSTEST01", mac="525400000001", ou="", profile_ctx=ctx,
         linux_apps=apps, zabbix=None, osiris_url="http://osiris.test", poste_physique=True)
 
 
@@ -145,10 +145,10 @@ def test_docker_appartient_au_groupe_ad_declare():
     s = _rendu([], **_JOINT, linux_docker_group="hc-g-docker")
     assert "getent group 'hc-g-docker'" in s
     # Aucun groupe AD dans le socket lui-même : systemd le résout avant sssd,
-    # même en numéro (« Failed to resolve group », HCKL116 au reboot, 01/12).
+    # même en numéro (« Failed to resolve group », PCWS116 au reboot, 01/12).
     assert "SocketGroup=%s" not in s
     # Un socket qui attend sssd forme un cycle avec sockets.target : systemd
-    # supprimait alors le socket Docker à chaque démarrage (HCKL116, 30/11).
+    # supprimait alors le socket Docker à chaque démarrage (PCWS116, 30/11).
     assert "After=sssd" not in s and "Wants=sssd" not in s
     assert '_docker_attendu="hc-g-docker"' in s
     assert '_non_conforme "acces a Docker non restreint"' in s
@@ -212,7 +212,7 @@ def test_une_entree_ancienne_est_completee_si_intacte_jamais_si_retouchee(client
 
 
 # ── Délai par logiciel ────────────────────────────────────────────────────────
-# Le 30/11, le snap Spotify a figé HCKL116 : le déploiement attendait sans fin,
+# Le 30/11, le snap Spotify a figé PCWS116 : le déploiement attendait sans fin,
 # sans rien dire. Les fonctions sont extraites du script RENDU et exécutées avec
 # des doublures de snap / apt-get : c'est leur comportement qui est vérifié.
 

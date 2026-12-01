@@ -444,7 +444,7 @@ class Machine(SQLModel, table=True):
     # rappelle OSIRIS (/winpe-auto). Tant qu'il est renseigne, WinPE n'a pas donne
     # signe de vie : c'est ce que surveille `_tour_winpe`. Sans lui, un PC dont le
     # firmware refuse WinPE repartait sur son propre Windows et la fiche restait
-    # « deploying » pour toujours, sans un mot (5 PC Francas le 17/11/2026).
+    # « deploying » pour toujours, sans un mot (5 PC Orion le 17/11/2026).
     winpe_envoye_le: Optional[datetime] = Field(default=None)
     # Date de creation de la FICHE (pas du deploiement : voir `deployed_at`).
     #

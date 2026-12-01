@@ -84,7 +84,7 @@ def _linux(apps=(), affectation="", **profil) -> str:
            "machine_type": "workstation", "app_ids": "", "tv_suffix": "",
            "vm_data_disk_gb": 0, "set_root_password": True, **profil}
     return main._firstboot_linux_content(
-        hostname="HCKLTEST01", mac="525400000001", ou="", profile_ctx=ctx,
+        hostname="PCWSTEST01", mac="525400000001", ou="", profile_ctx=ctx,
         linux_apps=list(apps), zabbix=None, osiris_url="http://osiris.test",
         poste_physique=True, tv_affectation=affectation)
 
@@ -98,7 +98,7 @@ def test_sans_teamviewer_rien_n_est_fait():
 def test_case_du_profil_et_id_de_l_org_inscrivent_le_poste_sans_mot_de_passe():
     script = _linux(apps=[APP_TV], affectation=ID_TV, tv_suffix="@commun")
     assert "teamviewer assignment --id=\"$_tv_id\"" in script
-    assert "--device-alias='HCKLTEST01'" in script
+    assert "--device-alias='PCWSTEST01'" in script
     # Jamais les deux : le suffixe commun resterait une porte d'entrée.
     assert "teamviewer passwd" not in script and "@commun" not in script
     # Déjà posé par le catalogue : pas de second téléchargement.
@@ -121,7 +121,7 @@ def test_le_resultat_de_teamviewer_est_lu():
 
 def test_sans_id_le_mot_de_passe_du_profil_reste_le_secours_et_est_verifie():
     script = _linux(apps=[APP_TV], tv_suffix="@commun")
-    assert "teamviewer passwd 'HCKLTEST01@commun'" in script
+    assert "teamviewer passwd 'PCWSTEST01@commun'" in script
     assert "teamviewer assignment" not in script
     assert 'grep -qw "ok"' in script
     assert '_add_test "TeamViewer - acces"' in script

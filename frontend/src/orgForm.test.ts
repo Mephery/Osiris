@@ -13,7 +13,7 @@ const acme: Organization = {
 
 describe('slugDepuisNom', () => {
   it('retire accents, espaces et ponctuation', () => {
-    expect(slugDepuisNom('Plénitude & Co')).toBe('plenitude-co')
+    expect(slugDepuisNom('Pléiade & Co')).toBe('pleiade-co')
     expect(slugDepuisNom("Human's Connexion")).toBe('human-s-connexion')
     expect(slugDepuisNom('  Midi 2i  ')).toBe('midi-2i')
   })

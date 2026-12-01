@@ -2625,7 +2625,7 @@ def _ubuntu_ipxe_lignes(image: Optional[OsImage], clean_mac: str) -> str:
 
 # ── Surveillance de WinPE : ne plus jamais laisser un démarrage raté en silence ──
 #
-# Le 17/11/2026, 5 PC Francas (HP ProBook 4 / EliteBook 6 G1i) ont reçu WinPE, puis
+# Le 17/11/2026, 5 PC Orion (HP ProBook 4 / EliteBook 6 G1i) ont reçu WinPE, puis
 # sont repartis sur le Windows de leur disque : le firmware a refusé WinPE. Aucun
 # appel n'est revenu, les fiches sont restées « deploying » pour toujours, et
 # l'équipe a dû deviner. Trois filets, du plus précis au plus large :
@@ -3796,7 +3796,7 @@ def get_all_machines(org_id: Optional[int] = None):
         # « Déployée » ne veut pas dire « finie » : WinPE poste ce statut AVANT le
         # premier démarrage, et la vraie fin, ce sont les smoke tests postés en
         # dernier. Une machine déployée sans eux a vu son premier démarrage coupé
-        # (M2KL070 le 04/11 : PC redémarré par un installeur, fiche restée verte).
+        # (PCLB070 le 04/11 : PC redémarré par un installeur, fiche restée verte).
         # Sa dernière ligne de journal dit OÙ ça s'est arrêté ; on ne la cherche
         # que pour ces machines-là, rares.
         def derniere_ligne(m: Machine) -> Optional[str]:
@@ -4910,8 +4910,12 @@ def _exiger_fenetre_de_deploiement(session: Session, machine: Machine) -> None:
 
 
 def _stamp(msg: str) -> str:
-    """Horodate une ligne de journal (UTC, comme tout le reste de l'API)."""
-    return f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}] {msg}"
+    """Horodate une ligne de journal, à l'heure LOCALE du serveur.
+
+    La ligne est du texte affiché tel quel à l'exploitant : en UTC, elle avait
+    une heure de retard sur sa montre (« tu as perdu le contact à 13:27 ? je
+    mangeais », 01/12). Les horodatages en base, eux, restent en UTC."""
+    return f"[{datetime.now().astimezone().strftime('%H:%M:%S')}] {msg}"
 
 
 def _current_run(session: Session, clean_mac: str) -> int:
@@ -4962,7 +4966,7 @@ async def append_deploy_log(request: Request, mac: str, msg: str, jeton: Optiona
 # distinguait pas d'une installation lente. L'autoinstall lui fait désormais
 # envoyer ses événements ici (`reporting: webhook`) ; on n'en garde que les
 # étapes, traduites quand on les connaît, et les échecs.
-# Liste BLANCHE, établie sur le premier vrai passage (HCKL116, 01/12) : tout
+# Liste BLANCHE, établie sur le premier vrai passage (PCWS116, 01/12) : tout
 # ce qui commence par « subiquity/ » faisait ~100 lignes (cartes réseau,
 # chaque partition, chaque commande de fin). On ne garde que les grandes
 # étapes, dans l'ordre où elles arrivent ; le reste est ignoré, sauf un échec.
@@ -5076,7 +5080,9 @@ def download_deploy_logs(mac: str):
     for entry in lines:
         if entry.run != run:
             run = entry.run
-            body.append(f"\n--- Déploiement n°{run} — {entry.timestamp:%Y-%m-%d %H:%M:%S} UTC ---")
+            # Colonne en UTC (naïve) ; affichée à l'heure locale, comme les lignes.
+            debut = entry.timestamp.replace(tzinfo=timezone.utc).astimezone()
+            body.append(f"\n--- Déploiement n°{run} — {debut:%Y-%m-%d %H:%M:%S %Z} ---")
         body.append(entry.line)
     if not lines:
         body.append("\n(aucune ligne enregistrée)")

@@ -1838,7 +1838,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
               {formData.os === 'windows' && (
                 <div className="space-y-1.5">
                   <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Chemin OU Active Directory <span className="text-slate-700 normal-case font-normal">(optionnel — uniquement si jonction AD)</span></label>
-                  <input type="text" placeholder="OU=Workstations,DC=humans,DC=local (vide = conteneur par defaut)"
+                  <input type="text" placeholder="OU=Workstations,DC=acme,DC=local (vide = conteneur par defaut)"
                     value={formData.ou} onChange={(e) => setFormData({ ...formData, ou: e.target.value })}
                     className="osiris-input font-mono text-xs" />
                 </div>

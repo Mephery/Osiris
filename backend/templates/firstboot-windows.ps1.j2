@@ -105,7 +105,7 @@ if ($adapterLive) {
 
 {% if profile.machine_type != 'server' %}
 # ── Alimentation secteur obligatoire ──────────────────────────────────────────
-# Le 25/11 (HCKL076), un portable a fait son premier demarrage SUR BATTERIE : tout
+# Le 25/11 (PCWS076), un portable a fait son premier demarrage SUR BATTERIE : tout
 # etait bride, puis il s'est coupe en pleine installation des applications, et la
 # reprise a echoue sur winget. On attend donc le chargeur, sans limite de temps :
 # mieux vaut un PC qui patiente qu'un PC a moitie installe. Place AVANT le compteur
@@ -139,7 +139,7 @@ function Wait-Secteur($etape) { }
 {% endif %}
 
 # ── Reprise apres un redemarrage imprevu ─────────────────────────────────────
-# Le 04/11 (M2KL070) comme le 13/10 (PLESIPL2601), un installeur a redemarre le
+# Le 04/11 (PCLB070) comme le 13/10 (PCBETA2601), un installeur a redemarre le
 # PC en plein firstboot. Pose par WinPE, ce script n'est lance qu'UNE fois (session
 # automatique unique) : tout ce qui suivait a ete saute en silence - suppression
 # d'osiris-admin, smoke tests, et effacement de ce fichier, qui porte des secrets.
@@ -365,7 +365,7 @@ if ($csDom -and $csDom.PartOfDomain) {
             } catch {
                 $djErr = "$_"
                 # 0x52e / 1326 : identifiants refuses. Inutile et dangereux d'insister.
-                # \b autour de 1326 : sans lui, un hote nomme "M2KL1326" ferait
+                # \b autour de 1326 : sans lui, un hote nomme "PCLB1326" ferait
                 # passer une panne reseau pour un refus d'identifiants.
                 if ($djErr -match '0x52e|\b1326\b|mot de passe|password|informations d.identification|credential') {
                     Write-Log "ERREUR jonction domaine {{ profile.domain }} : identifiants refuses - $djErr"
@@ -566,7 +566,7 @@ function Get-WingetPath {
     return $null
 }
 
-# Trouver winget.exe ne prouve pas qu'il demarre : le 25/11 (HCKL076), il etait la
+# Trouver winget.exe ne prouve pas qu'il demarre : le 25/11 (PCWS076), il etait la
 # mais chaque appel mourait sur 0xC0000135 (DLL introuvable). On le fait donc
 # repondre a une commande inoffensive, en lui laissant 5 min pour etre pret.
 function Initialize-Winget {
@@ -742,7 +742,7 @@ try {
     Set-EtapeFaite "app-{{ app.id }}-lance"
     {% if app.install_type == 'msi' %}
     # /norestart : en /qn, sans lui, msiexec REDEMARRE LE PC tout seul des que le
-    # paquet le reclame - c'est ce qui a coupe le firstboot de M2KL070 au milieu
+    # paquet le reclame - c'est ce qui a coupe le firstboot de PCLB070 au milieu
     # de WithSecure. Le redemarrage voulu se fait a la fin, une seule fois.
     $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList ('/i "' + $dst + '" {{ app.install_args }}{{ "" if ("norestart" in app.install_args|lower or "reboot=" in app.install_args|lower) else " /norestart" }}') -PassThru -WindowStyle Hidden
     {% else %}
@@ -750,7 +750,7 @@ try {
     $proc = Start-Process -FilePath $dst -ArgumentList '{{ app.install_args }}' -WorkingDirectory $tmpDir -PassThru -WindowStyle Hidden
     {% endif %}
     # PAS `-Wait` : il attend l'installeur ET TOUS SES DESCENDANTS. Le 04/11, sur
-    # M2KL070, WithSecure s'est installe puis mis a jour tout seul, mais le firstboot
+    # PCLB070, WithSecure s'est installe puis mis a jour tout seul, mais le firstboot
     # est reste fige sur cette ligne jusqu'a ce qu'on eteigne le PC le lendemain -
     # sans redemarrage ni erreur. WaitForExit n'attend que l'installeur lui-meme ;
     # la limite garantit qu'un installeur qui ne rend jamais la main ne fige plus tout.

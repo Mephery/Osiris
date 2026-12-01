@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Coline Derycke. See LICENSE.
 """La fiche dit quand le mot de passe administrateur qu'elle montre est périmé.
 
-Le 30/11, pendant un redéploiement de HCKL116, la fiche affichait le mot de passe
+Le 30/11, pendant un redéploiement de PCWS116, la fiche affichait le mot de passe
 de l'installation PRÉCÉDENTE, sans réserve : il a été refusé six fois en console.
 Le nouveau n'est envoyé qu'au premier démarrage du nouveau système.
 """

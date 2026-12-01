@@ -47,7 +47,7 @@ autoinstall:
     - ubuntu-desktop-minimal
 {# Traductions : la langue du profil (fr_FR.UTF-8 → fr) était bien réglée,
     mais l'ISO Server n'apporte aucun paquet de langue : le bureau restait en
-    anglais (HCKL116, 01/12). Ceux des applications (LibreOffice…) sont
+    anglais (PCWS116, 01/12). Ceux des applications (LibreOffice…) sont
     complétés au premier démarrage. #}
 {% set langue = (profile.locale or '').split('_')[0].split('.')[0] | lower %}
 {% if langue and langue != 'en' %}

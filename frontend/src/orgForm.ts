@@ -3,7 +3,7 @@
 // Logique pure de l'écran Organisations, testable sans monter de composant.
 import type { Organization, OrganizationPatch } from './types'
 
-/** Le slug proposé pour un nom : « Plénitude & Co » → « plenitude-co ».
+/** Le slug proposé pour un nom : « Pléiade & Co » → « pleiade-co ».
  *  Le taper à la main était une question de plus, sans réponse évidente pour
  *  qui découvre l'outil ; il reste modifiable avant création. */
 export const slugDepuisNom = (nom: string): string =>

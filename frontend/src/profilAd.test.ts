@@ -8,7 +8,7 @@ const fiche = (champs: Partial<DomainConfig>): DomainConfig => ({
   id: 1, organization_id: 7, name: 'Fiche', domain: 'client.local', join_user: '',
   default_ou: '', wifi_ssid: '', has_wifi_password: false, linux_sudo_group: '', linux_docker_group: '', ...champs,
 })
-const orgs = [{ id: 7, name: 'Plénitude' }] as Organization[]
+const orgs = [{ id: 7, name: 'Pléiade' }] as Organization[]
 
 describe('ficheDuProfil', () => {
   it('retrouve la fiche liée', () => {
@@ -38,10 +38,10 @@ describe('compteSaisiDansLeProfil', () => {
 
 describe('libelleFiche', () => {
   it('nomme l\'organisation puis le domaine, sans répéter un nom identique', () => {
-    expect(libelleFiche(fiche({ name: 'Plénitude' }), orgs)).toBe('Plénitude — client.local')
+    expect(libelleFiche(fiche({ name: 'Pléiade' }), orgs)).toBe('Pléiade — client.local')
   })
 
   it('ajoute le nom de la fiche quand il apporte quelque chose', () => {
-    expect(libelleFiche(fiche({ name: 'Siège' }), orgs)).toBe('Plénitude — client.local (Siège)')
+    expect(libelleFiche(fiche({ name: 'Siège' }), orgs)).toBe('Pléiade — client.local (Siège)')
   })
 })
