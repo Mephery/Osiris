@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
+import { MotDePasseLisible } from './MotDePasseLisible'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Machine, DeploymentEvent, SnapshotEntry } from './types'
@@ -39,7 +40,7 @@ interface MachineDetailPanelProps {
   history: DeploymentEvent[]
   bitlocker?: { key: string | null; pin: string | null }
   onFetchBitlockerKey: () => void
-  lapsPassword?: string
+  lapsPassword?: { password: string; perime: boolean }
   onFetchLapsPassword: () => void
   onSaveUserName: (name: string) => void
   onSaveUserEmail: (email: string) => void
@@ -339,10 +340,20 @@ export function MachineDetailPanel({
               {machine.has_laps ? (
                 <div className="space-y-1.5">
                   {lapsPassword ? (
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm text-green-400 tracking-wider">{lapsPassword}</span>
-                      <button onClick={() => copy(lapsPassword, 'Mot de passe')} className="osiris-btn text-[10px] px-2 py-0.5">Copier</button>
-                    </div>
+                    <>
+                      <div className="flex items-center gap-2">
+                        <MotDePasseLisible valeur={lapsPassword.password} />
+                        <button onClick={() => copy(lapsPassword.password, 'Mot de passe')} className="osiris-btn text-[10px] px-2 py-0.5">Copier</button>
+                      </div>
+                      {lapsPassword.perime && (
+                        <p className="text-[10px] text-amber-400 leading-snug">
+                          Mot de passe de l'installation précédente : le redéploiement ne l'a pas encore remplacé.
+                          Il ne fonctionne plus une fois l'installation commencée. Le nouveau arrive environ
+                          1 minute après le premier démarrage.{' '}
+                          <button onClick={onFetchLapsPassword} className="osiris-btn text-[10px] px-2 py-0.5">Recharger</button>
+                        </p>
+                      )}
+                    </>
                   ) : (
                     <button onClick={onFetchLapsPassword} className="osiris-btn text-[10px] px-2 py-1">Afficher le mot de passe</button>
                   )}

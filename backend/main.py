@@ -4300,9 +4300,18 @@ def get_laps_password(mac: str, current_user: User = Depends(require_admin)):
             raise HTTPException(status_code=404, detail="Machine introuvable")
         if not machine.laps_password:
             raise HTTPException(status_code=404, detail="Aucun mot de passe LAPS enregistre")
+        # Posé AVANT le dernier lancement de déploiement : c'est celui de
+        # l'installation précédente. Le 30/11, la fiche l'affichait sans réserve
+        # pendant un redéploiement, et il était refusé six fois en console.
+        lance = session.exec(select(func.max(DeploymentEvent.timestamp)).where(
+            DeploymentEvent.mac == clean_mac, DeploymentEvent.status == "pending")).one()
+        utc = lambda d: d if d is None or d.tzinfo else d.replace(tzinfo=timezone.utc)
+        perime = bool(lance and machine.laps_rotated_at
+                      and utc(machine.laps_rotated_at) < utc(lance))
         return {
             "password": decrypt(machine.laps_password),
             "hostname": machine.hostname,
+            "perime": perime,
         }
 
 

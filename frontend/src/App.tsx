@@ -163,7 +163,7 @@ export default function App() {
   const [detailMac, setDetailMac]           = useState<string | null>(null)
   const [machineHistory, setMachineHistory] = useState<Record<string, DeploymentEvent[]>>({})
   const [bitlockerData, setBitlockerData] = useState<Record<string, { key: string | null, pin: string | null }>>({})
-  const [lapsData, setLapsData] = useState<Record<string, string>>({})
+  const [lapsData, setLapsData] = useState<Record<string, { password: string; perime: boolean }>>({})
 
   const fetchHistory = (mac: string) => {
     if (!auth) return
@@ -212,7 +212,7 @@ export default function App() {
     if (!auth) return
     fetch(`${API_URL}/machines/${mac}/laps-password`, { headers: authHeader(auth.token) })
       .then(r => r.ok ? r.json() : Promise.reject())
-      .then(data => setLapsData(prev => ({ ...prev, [mac]: data.password })))
+      .then(data => setLapsData(prev => ({ ...prev, [mac]: { password: data.password, perime: !!data.perime } })))
       .catch(() => toast.error('Impossible de recuperer le mot de passe LAPS'))
   }
 
