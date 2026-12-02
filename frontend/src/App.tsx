@@ -33,7 +33,7 @@ import { ResumeProfil } from './ResumeProfil'
 import { SectionZabbix } from './SectionZabbix'
 import { choixEffectif, choixPossible, decrireResultat, type ChoixZabbix, type EtatZabbix } from './zabbixRetrait'
 import { CreationVm } from './CreationVm'
-import { correspondDate, correspondProfil, correspondType, raisonATraiter } from './filtresMachines'
+import { comparerDatesDeploiement, correspondDate, correspondProfil, correspondType, raisonATraiter } from './filtresMachines'
 import { profilParDefaut } from './vmForm'
 import { fermerSiClicDehors } from './clicDehors'
 
@@ -249,13 +249,15 @@ export default function App() {
     const t = setInterval(() => setMaintenant(Date.now()), 60_000)
     return () => clearInterval(t)
   }, [])
-  const [sortKey, setSortKey]           = useState<'hostname' | 'mac' | 'client' | 'os' | 'status' | null>(null)
+  const [sortKey, setSortKey]           = useState<'hostname' | 'mac' | 'client' | 'os' | 'status' | 'date' | null>(null)
   const [sortDir, setSortDir]           = useState<'asc' | 'desc'>('asc')
 
   // Clic sur un en-tête de colonne : trie dessus, ou inverse le sens si déjà actif.
-  const toggleSort = (key: 'hostname' | 'mac' | 'client' | 'os' | 'status') => {
+  // La date part du plus récent : on la trie presque toujours pour agir sur le
+  // dernier déployé.
+  const toggleSort = (key: 'hostname' | 'mac' | 'client' | 'os' | 'status' | 'date') => {
     if (sortKey === key) { setSortDir(d => d === 'asc' ? 'desc' : 'asc') }
-    else { setSortKey(key); setSortDir('asc') }
+    else { setSortKey(key); setSortDir(key === 'date' ? 'desc' : 'asc') }
   }
 
   const resetFilters = () => {
@@ -911,7 +913,9 @@ export default function App() {
   })
 
   // Tri d'affichage (ne touche ni aux compteurs ni à la sélection, qui restent sur filteredMachines).
-  const sortedMachines = sortKey
+  const sortedMachines = sortKey === 'date'
+    ? [...filteredMachines].sort((a, b) => comparerDatesDeploiement(a, b, sortDir))
+    : sortKey
     ? [...filteredMachines].sort((a, b) => {
         const va = (a[sortKey] ?? '').toString().toLowerCase()
         const vb = (b[sortKey] ?? '').toString().toLowerCase()
@@ -1515,6 +1519,16 @@ export default function App() {
                           <span className="text-[8px] w-2 inline-block">{sortKey === col.key ? (sortDir === 'asc' ? '▲' : '▼') : ''}</span>
                         </button>
                       ) : col.label}
+                      {col.key === 'status' && (
+                        <button
+                          onClick={() => toggleSort('date')}
+                          className={`ml-3 inline-flex items-center gap-1 uppercase tracking-widest transition-colors cursor-pointer hover:text-slate-300 ${sortKey === 'date' ? 'text-slate-300' : ''}`}
+                          title="Trier par date de déploiement (plus récent d'abord)"
+                        >
+                          · Date
+                          <span className="text-[8px] w-2 inline-block">{sortKey === 'date' ? (sortDir === 'desc' ? '▼' : '▲') : ''}</span>
+                        </button>
+                      )}
                     </th>
                   ))}
                 </tr>

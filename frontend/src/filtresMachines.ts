@@ -76,3 +76,15 @@ export const raisonATraiter = (m: MachineFiltrable, maintenant: number): string 
   if (echecs.length) return `tests en échec : ${echecs.join(', ')}`
   return null
 }
+
+/** Tri par date de déploiement, LE PLUS RÉCENT D'ABORD en 'desc'. Une machine jamais
+ *  déployée n'a pas de date : elle reste en bas dans les deux sens, sinon « les plus
+ *  anciennes » commenceraient par une pile de fiches sans date. */
+export const comparerDatesDeploiement = (
+  a: MachineFiltrable, b: MachineFiltrable, sens: 'asc' | 'desc',
+): number => {
+  const ta = a.deployed_at ? new Date(a.deployed_at).getTime() : NaN
+  const tb = b.deployed_at ? new Date(b.deployed_at).getTime() : NaN
+  if (isNaN(ta) || isNaN(tb)) return isNaN(ta) === isNaN(tb) ? 0 : isNaN(ta) ? 1 : -1
+  return sens === 'asc' ? ta - tb : tb - ta
+}

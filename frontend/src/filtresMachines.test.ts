@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
 import { describe, expect, it } from 'vitest'
-import { correspondDate, correspondProfil, correspondType, raisonATraiter, premierDemarrageInacheve } from './filtresMachines'
+import { comparerDatesDeploiement, correspondDate, correspondProfil, correspondType, raisonATraiter, premierDemarrageInacheve } from './filtresMachines'
 
 const MAINTENANT = new Date('2026-09-18T17:00:00Z').getTime()
 const ilY = (minutes: number) => new Date(MAINTENANT - minutes * 60_000).toISOString()
@@ -74,5 +74,19 @@ describe('raisonATraiter', () => {
     expect(raisonATraiter({ status: 'deployed', tests_en_echec: ['Acces internet (HTTPS)'] }, MAINTENANT)).toBeNull()
     expect(raisonATraiter({ status: 'deployed', tests_en_echec: ['Acces internet (HTTPS)', 'Agent Zabbix'] }, MAINTENANT))
       .toBe('tests en échec : Agent Zabbix')
+  })
+})
+
+describe('comparerDatesDeploiement', () => {
+  const vieille = { hostname: 'vieille', deployed_at: ilY(60 * 24 * 10) }
+  const recente = { hostname: 'recente', deployed_at: ilY(5) }
+  const jamais = { hostname: 'jamais', deployed_at: null }
+  const trier = (sens: 'asc' | 'desc') =>
+    [jamais, vieille, recente].sort((a, b) => comparerDatesDeploiement(a, b, sens)).map(m => m.hostname)
+  it("met le dernier déployé en tête en 'desc'", () => {
+    expect(trier('desc')).toEqual(['recente', 'vieille', 'jamais'])
+  })
+  it('laisse les fiches jamais déployées en bas dans les deux sens', () => {
+    expect(trier('asc')).toEqual(['vieille', 'recente', 'jamais'])
   })
 })
