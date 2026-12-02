@@ -165,3 +165,36 @@ def test_la_barre_n_est_jamais_arrondie_a_0_ou_1():
     s = _rendre(APPS + [WS_APP])
     assert "[Math]::Min(1," not in s
     assert s.count("[Math]::Min(1.0, ") == 3
+
+
+# ── Session administrateur verrouillée pendant l'installation (02/12) ─────────
+# Le menu Démarrer s'est ouvert par-dessus l'écran (PCWS116) : porte d'entrée
+# évidente sur la session administrateur. Pas de porte de sortie (choix du 02/12).
+
+def _ecran(s):
+    debut = s.index("$ecranScript = @'")
+    return s[debut:s.index("\n'@", debut)]
+
+
+def test_l_ecran_intercepte_la_touche_windows_et_les_bascules():
+    ecran = _ecran(_rendre(APPS))
+    assert "SetWindowsHookEx(13," in ecran                  # WH_KEYBOARD_LL
+    for regle in ("vk == 0x5B || vk == 0x5C", "vk == 0x09 && alt", "vk == 0x1B && (alt || ctrl)"):
+        assert regle in ecran
+    assert "$fenetre.Add_Loaded({ [void][Osiris.Clavier]::Bloquer() })" in ecran
+    assert "$fenetre.Add_Closed({ [Osiris.Clavier]::Liberer() })" in ecran
+    # Aucune combinaison secrète : seule la fermeture de la fenêtre libère le clavier.
+    assert ecran.count("[Osiris.Clavier]::Liberer()") == 1
+
+
+def test_le_menu_ctrl_alt_suppr_est_vide_puis_rendu():
+    s = _rendre(APPS)
+    for nom in ("DisableTaskMgr", "DisableLockWorkstation", "DisableChangePassword", "NoLogoff"):
+        assert f'"{nom}")' in s
+    # Posé seulement quand l'écran est lancé dans une session…
+    lancement = s[s.index('"-File", "`"$ecranPs1`"")'):]
+    assert lancement.index("Set-RaccourcisBloques $true") < 200
+    # …et rendu par TOUTE fin d'installation (Set-Fin), interruption comprise.
+    fin = s[s.index("function Set-Fin("):]
+    assert fin.index("Set-RaccourcisBloques $false") < 120
+    assert 'Set-Fin "Installation interrompue' in s

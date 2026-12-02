@@ -123,7 +123,29 @@ function Set-Alerte($texte) { $script:ecran.alerte = ConvertFrom-Entites $texte;
 function Clear-Alerte { $script:ecran.alerte = ""; Save-Ecran }
 # $fermer : la fenetre se ferme seule ~10 s plus tard (aucun redemarrage ne
 # viendra la fermer) ; sinon elle reste, et dit quoi faire.
+# Menu Ctrl+Alt+Suppr vide pendant l'installation : ni Gestionnaire des taches,
+# ni verrouillage, ni deconnexion, ni changement de mot de passe - il ne reste
+# qu'« Annuler ». Strategies du COMPTE (HKCU) de la session d'installation :
+# elles disparaissent avec osiris-admin, et sont retirees a la fin (Set-Fin).
+$script:raccourcisCles = @(
+    @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System", "DisableTaskMgr"),
+    @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System", "DisableLockWorkstation"),
+    @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System", "DisableChangePassword"),
+    @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "NoLogoff"))
+function Set-RaccourcisBloques($bloquer) {
+    foreach ($c in $script:raccourcisCles) {
+        try {
+            if ($bloquer) {
+                New-Item -Path $c[0] -Force -EA SilentlyContinue | Out-Null
+                New-ItemProperty -Path $c[0] -Name $c[1] -Value 1 -PropertyType DWord -Force -EA Stop | Out-Null
+            } else {
+                Remove-ItemProperty -Path $c[0] -Name $c[1] -EA SilentlyContinue
+            }
+        } catch {}
+    }
+}
 function Set-Fin($texte, $erreur = $false, $fermer = $false) {
+    Set-RaccourcisBloques $false
     $script:ecran.fin = ConvertFrom-Entites $texte; $script:ecran.finErreur = [bool]$erreur
     $script:ecran.fermer = [bool]$fermer; $script:ecran.alerte = ""; Save-Ecran
 }
@@ -167,9 +189,60 @@ $fenetre = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReade
 Add-Type -Namespace Osiris -Name Veille -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
 # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
 [void][Osiris.Veille]::SetThreadExecutionState([uint32]"0x80000003")
+# Touches qui menent a la session administrateur ouverte dessous : la touche
+# Windows (menu Demarrer, Win+R, Win+E, Win+X...), Ctrl+Echap, Alt+Tab, Alt+Echap.
+# Le menu Demarrer passe au-dessus de toute fenetre, meme Topmost (PCWS116,
+# 02/12) : seul un crochet clavier bas niveau l'empeche. Il ignore aussi les
+# touches simulees par un installeur. Code C# compile : un rappel PowerShell
+# serait trop lent pour un crochet (Windows le retire s'il tarde).
+# Ctrl+Alt+Suppr, lui, ne peut pas etre intercepte : son menu est vide par
+# strategie (cf. Set-RaccourcisBloques dans le premier demarrage).
+# Pas de porte de sortie (choix du 02/12) : installation figee = appui long sur
+# le bouton d'alimentation, la tache de reprise prend le relais.
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+namespace Osiris {
+public static class Clavier {
+    delegate IntPtr Proc(int n, IntPtr w, IntPtr l);
+    static readonly Proc rappel = Rappel;   // garde le delegue en vie (sinon ramasse par le GC)
+    static IntPtr crochet = IntPtr.Zero;
+    [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, Proc p, IntPtr h, uint t);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string m);
+    public static bool Bloquer() {
+        if (crochet == IntPtr.Zero) crochet = SetWindowsHookEx(13, rappel, GetModuleHandle(null), 0);
+        return crochet != IntPtr.Zero;
+    }
+    public static void Liberer() {
+        if (crochet != IntPtr.Zero) { UnhookWindowsHookEx(crochet); crochet = IntPtr.Zero; }
+    }
+    // vk = code de touche, alt = drapeau LLKHF_ALTDOWN, ctrl = Ctrl enfonce.
+    public static bool EstBloquee(int vk, bool alt, bool ctrl) {
+        if (vk == 0x5B || vk == 0x5C) return true;          // Windows gauche / droite
+        if (vk == 0x09 && alt) return true;                 // Alt+Tab
+        if (vk == 0x1B && (alt || ctrl)) return true;       // Alt+Echap, Ctrl+Echap
+        return false;
+    }
+    static IntPtr Rappel(int n, IntPtr w, IntPtr l) {
+        if (n >= 0) {
+            int vk = Marshal.ReadInt32(l);
+            int drapeaux = Marshal.ReadInt32(l, 8);
+            bool ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0;
+            if (EstBloquee(vk, (drapeaux & 0x20) != 0, ctrl)) return (IntPtr)1;
+        }
+        return CallNextHookEx(crochet, n, w, l);
+    }
+}
+}
+"@
 $el = @{}
 foreach ($n in "Titre","Poste","Alerte","AlerteTexte","Etape","Detail","Barre","Pied") { $el[$n] = $fenetre.FindName($n) }
 $script:fermable = $false
+$fenetre.Add_Loaded({ [void][Osiris.Clavier]::Bloquer() })
+$fenetre.Add_Closed({ [Osiris.Clavier]::Liberer() })
 $script:toursAvantFermeture = 5
 # Ni Alt+F4 ni clic : la fenetre ne se ferme qu'a la fin de l'installation.
 $fenetre.Add_Closing({ param($s, $e) if (-not $script:fermable) { $e.Cancel = $true } })
@@ -215,6 +288,7 @@ if ([Environment]::UserInteractive -and (Get-Process -Id $PID).SessionId -ne 0) 
         Set-Content -LiteralPath $ecranPs1 -Value $ecranScript -Encoding UTF8 -EA Stop
         Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @(
             "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", "`"$ecranPs1`"")
+        Set-RaccourcisBloques $true
     } catch { Write-LogFile "Ecran d'installation non affiche : $_" }
 }
 
