@@ -8,7 +8,7 @@ import './App.css'
 import type {
   AuthState, Organization, Machine, Profile, Application,
   DeploymentEvent, Hypervisor, OsImage, SnapshotEntry, LiveEvent, VpnTunnel,
-  DomainConfig, DriverPack, SmokeTest,
+  DomainConfig, DriverPack,
 } from './types'
 import { IMAGE_STATUS, EMPTY_FORM, authHeader } from './types'
 import { lireReponse } from './api'
@@ -1656,7 +1656,10 @@ export default function App() {
                         <span className="inline-block mt-1 text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border border-amber-700 text-amber-400 cursor-pointer"
                           title="Cliquer pour voir les details"
                           onClick={() => openDetail(machine.mac)}>
-                          {(() => { try { const t: SmokeTest[] = JSON.parse(machine.smoke_results ?? '[]'); const n = t.filter((x) => !x.ok).length; return `${n} alerte${n > 1 ? 's' : ''}` } catch { return 'Alertes' } })()}
+                          {/* La liste ne reçoit pas `smoke_results` (le détail est dans la fiche),
+                              seulement les noms des tests en échec : compter ces derniers.
+                              Compter le détail absent affichait « 0 alerte ». */}
+                          {(() => { const n = machine.tests_en_echec?.length ?? 0; return n ? `${n} alerte${n > 1 ? 's' : ''}` : 'Alertes' })()}
                         </span>
                       )}
                     </td>
