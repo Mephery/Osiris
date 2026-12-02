@@ -10,6 +10,7 @@ type MachineFiltrable = {
   statut_depuis?: string | null
   tests_en_echec?: string[]
   smoke_status?: string
+  acquittement?: { raison: string } | null
 }
 
 /** '' = tous · 'physique' · 'vm' · 'hv:<id>' = les VM d'un hyperviseur précis. */
@@ -75,6 +76,15 @@ export const raisonATraiter = (m: MachineFiltrable, maintenant: number): string 
   const echecs = (m.tests_en_echec ?? []).filter(t => !TESTS_ATTENDUS_EN_ECHEC.includes(t))
   if (echecs.length) return `tests en échec : ${echecs.join(', ')}`
   return null
+}
+
+/** La raison de « À traiter », sauf si un opérateur a acquitté EXACTEMENT celle-là.
+ *  Une autre raison (nouveau test en échec, déploiement bloqué…) fait revenir la
+ *  machine : on a vu un souci, pas tous ceux qui suivront. Le serveur efface
+ *  l'acquittement au redéploiement. */
+export const resteATraiter = (m: MachineFiltrable, maintenant: number): string | null => {
+  const raison = raisonATraiter(m, maintenant)
+  return raison !== null && raison === m.acquittement?.raison ? null : raison
 }
 
 /** Tri par date de déploiement, LE PLUS RÉCENT D'ABORD en 'desc'. Une machine jamais

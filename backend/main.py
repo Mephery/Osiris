@@ -3845,9 +3845,63 @@ def get_all_machines(org_id: Optional[int] = None):
                 "tests_en_echec": tests_en_echec(m),
                 "derniere_ligne": derniere_ligne(m),
                 "statut_depuis": statut_depuis(m),
+                "acquittement": ({
+                    "raison": m.acquitte_raison, "note": m.acquitte_note,
+                    "par": m.acquitte_par,
+                    "le": utc(m.acquitte_le).isoformat() if m.acquitte_le else None,
+                } if m.acquitte_raison else None),
             }
             for m in machines
         ]
+
+
+class AcquittementIn(SQLModel):
+    # La raison TELLE QUE la liste l'affiche : c'est elle qu'on compare ensuite.
+    raison: str
+    note: str = ""
+
+
+@app.post("/machines/{mac}/acquittement")
+def acquitter_machine(mac: str, body: AcquittementIn, current_user: User = Depends(get_current_user)):
+    """« J'ai vu ce souci » : retire la machine de « À traiter » tant que la
+    raison reste la même et qu'elle n'est pas redéployée."""
+    clean_mac = validate_mac(mac)
+    raison = body.raison.strip()
+    if not raison:
+        raise HTTPException(status_code=422, detail="Raison à acquitter vide")
+    note = body.note.strip()
+    if len(raison) > 500 or len(note) > 2000:
+        raise HTTPException(status_code=422, detail="Raison ou note trop longue")
+    with Session(engine) as session:
+        machine = session.exec(select(Machine).where(Machine.mac == clean_mac)).first()
+        if not machine:
+            raise HTTPException(status_code=404, detail="Machine introuvable")
+        machine.acquitte_raison = raison
+        machine.acquitte_note = note
+        machine.acquitte_par = current_user.email
+        machine.acquitte_le = _utc_naif()
+        session.add(machine)
+        _log(session, current_user, "acknowledge_issue", target_mac=clean_mac,
+             details={"raison": raison, "note": note} if note else {"raison": raison})
+        session.commit()
+    return {"ok": True}
+
+
+@app.delete("/machines/{mac}/acquittement")
+def annuler_acquittement(mac: str, current_user: User = Depends(get_current_user)):
+    """Remet la machine dans « À traiter » (acquittement donné par erreur)."""
+    clean_mac = validate_mac(mac)
+    with Session(engine) as session:
+        machine = session.exec(select(Machine).where(Machine.mac == clean_mac)).first()
+        if not machine:
+            raise HTTPException(status_code=404, detail="Machine introuvable")
+        if machine.acquitte_raison:
+            _log(session, current_user, "unacknowledge_issue", target_mac=clean_mac,
+                 details={"raison": machine.acquitte_raison})
+            _effacer_acquittement(machine)
+            session.add(machine)
+            session.commit()
+    return {"ok": True}
 
 
 # Champs de la fiche machine qu'un PATCH peut remettre à null (nullable en base).
@@ -4795,7 +4849,17 @@ def _open_new_deploy_run(machine: Machine) -> None:
     # machine le présente une dernière fois, il est vérifié, puis remplacé dans le
     # script servi. L'effacer laissait n'importe qui se faire remettre le suivant.
     machine.jeton_renouveler = True
+    # Un souci acquitté décrivait l'installation précédente : s'il se reproduit,
+    # c'est un nouveau souci, qu'on doit revoir.
+    _effacer_acquittement(machine)
     _deploy_progress.pop(machine.mac, None)
+
+
+def _effacer_acquittement(machine: Machine) -> None:
+    machine.acquitte_raison = ""
+    machine.acquitte_note = ""
+    machine.acquitte_par = ""
+    machine.acquitte_le = None
 
 
 FENETRE_APRES_INSTALLATION = timedelta(hours=24)

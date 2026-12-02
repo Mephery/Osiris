@@ -455,6 +455,16 @@ class Machine(SQLModel, table=True):
     # semaines cote serveur. C'est ce repere qui permet a `/health` de nommer un
     # deploiement muet au lieu de le laisser se confondre avec une fiche neuve.
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    # ACQUITTEMENT de « À traiter » : un opérateur a vu le souci et le retire de la
+    # liste. On acquitte UNE RAISON précise, telle que la liste l'affiche
+    # (« tests en échec : WithSecure ») : si la raison change, la machine revient
+    # d'elle-même. Un redéploiement l'efface (`_open_new_deploy_run`). Sans lui,
+    # un souci réglé à la main restait « à traiter » pour toujours, puisque OSIRIS
+    # ne pouvait pas voir qu'on s'en était occupé.
+    acquitte_raison: str = Field(default="")
+    acquitte_note: str = Field(default="")
+    acquitte_par: str = Field(default="")
+    acquitte_le: Optional[datetime] = Field(default=None)
 
 
 class OsImage(SQLModel, table=True):

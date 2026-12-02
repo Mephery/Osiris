@@ -33,7 +33,7 @@ import { ResumeProfil } from './ResumeProfil'
 import { SectionZabbix } from './SectionZabbix'
 import { choixEffectif, choixPossible, decrireResultat, type ChoixZabbix, type EtatZabbix } from './zabbixRetrait'
 import { CreationVm } from './CreationVm'
-import { comparerDatesDeploiement, correspondDate, correspondProfil, correspondType, raisonATraiter } from './filtresMachines'
+import { comparerDatesDeploiement, correspondDate, correspondProfil, correspondType, raisonATraiter, resteATraiter } from './filtresMachines'
 import { profilParDefaut } from './vmForm'
 import { fermerSiClicDehors } from './clicDehors'
 
@@ -215,6 +215,41 @@ export default function App() {
       .then(r => r.ok ? r.json() : Promise.reject())
       .then(data => setLapsData(prev => ({ ...prev, [mac]: { password: data.password, perime: !!data.perime } })))
       .catch(() => toast.error('Impossible de recuperer le mot de passe LAPS'))
+  }
+
+  // ── Acquittement d'un souci « À traiter » ──────────────────────────────────
+  // On acquitte la raison AFFICHÉE : si elle change, la machine revient d'elle-même.
+  const [aAcquitter, setAAcquitter] = useState<{ mac: string; hostname: string; raison: string } | null>(null)
+  const [noteAcquittement, setNoteAcquittement] = useState('')
+
+  const acquitter = () => {
+    if (!auth || !aAcquitter) return
+    const { mac, raison } = aAcquitter
+    const note = noteAcquittement.trim()
+    fetch(`${API_URL}/machines/${mac}/acquittement`, {
+      method: 'POST',
+      headers: { ...authHeader(auth.token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raison, note }),
+    })
+      .then(r => lireReponse(r, 'Acquittement refusé'))
+      .then(() => {
+        const acquittement = { raison, note, par: auth.email, le: new Date().toISOString() }
+        setMachines(prev => prev.map(m => m.mac === mac ? { ...m, acquittement } : m))
+        setAAcquitter(null); setNoteAcquittement('')
+        toast.success('Souci acquitté : retiré de « À traiter »')
+      })
+      .catch((e: Error) => toast.error(e.message))
+  }
+
+  const annulerAcquittement = (mac: string) => {
+    if (!auth) return
+    fetch(`${API_URL}/machines/${mac}/acquittement`, { method: 'DELETE', headers: authHeader(auth.token) })
+      .then(r => lireReponse(r, 'Annulation refusée'))
+      .then(() => {
+        setMachines(prev => prev.map(m => m.mac === mac ? { ...m, acquittement: null } : m))
+        toast.success('De retour dans « À traiter »')
+      })
+      .catch((e: Error) => toast.error(e.message))
   }
 
   const saveNotes = (mac: string, notes: string) => {
@@ -909,7 +944,7 @@ export default function App() {
     return matchSearch && matchStatus && matchOs
       && correspondType(m, typeFilter) && correspondProfil(m, profilFilter)
       && correspondDate(m, dateFilter, maintenant)
-      && (!aTraiterFilter || raisonATraiter(m, maintenant) !== null)
+      && (!aTraiterFilter || resteATraiter(m, maintenant) !== null)
   })
 
   // Tri d'affichage (ne touche ni aux compteurs ni à la sélection, qui restent sur filteredMachines).
@@ -929,7 +964,7 @@ export default function App() {
     deploying: machines.filter(m => m.status === 'deploying').length,
     failed:    machines.filter(m => m.status === 'failed').length,
     pending:   machines.filter(m => m.status === 'pending').length,
-    aTraiter:  machines.filter(m => raisonATraiter(m, maintenant) !== null).length,
+    aTraiter:  machines.filter(m => resteATraiter(m, maintenant) !== null).length,
   }
 
   // ── Rendu ───────────────────────────────────────────────────────────────────
@@ -1586,9 +1621,29 @@ export default function App() {
                       {machine.status === 'deploying' && (machine.dism_progress ?? 0) > 0 && (
                         <span className="block text-[10px] font-mono text-blue-600 mt-0.5">{machine.dism_progress}%</span>
                       )}
-                      {raisonATraiter(machine, maintenant) && (
-                        <span className="block text-[10px] text-amber-500 mt-0.5">{raisonATraiter(machine, maintenant)}</span>
-                      )}
+                      {(() => {
+                        const raison = raisonATraiter(machine, maintenant)
+                        if (!raison) return null
+                        const acq = machine.acquittement
+                        if (acq && acq.raison === raison) return (
+                          <span className="block text-[10px] text-slate-600 mt-0.5"
+                            title={`Vu par ${acq.par}${acq.le ? ' le ' + new Date(acq.le).toLocaleString('fr-FR') : ''}${acq.note ? ' — ' + acq.note : ''}`}>
+                            <span className="line-through">{raison}</span>
+                            <span className="ml-1 text-emerald-700">✓ vu{acq.note ? ' · ' + acq.note : ''}</span>
+                            <button onClick={() => annulerAcquittement(machine.mac)}
+                              className="ml-1.5 text-slate-600 hover:text-amber-400 underline cursor-pointer"
+                              title="Remettre dans « À traiter »">annuler</button>
+                          </span>
+                        )
+                        return (
+                          <span className="block text-[10px] text-amber-500 mt-0.5">
+                            {raison}
+                            <button onClick={() => { setNoteAcquittement(''); setAAcquitter({ mac: machine.mac, hostname: machine.hostname, raison }) }}
+                              className="ml-1.5 px-1 rounded border border-amber-800 text-amber-500 hover:text-emerald-400 hover:border-emerald-700 cursor-pointer"
+                              title="J'ai vu ce souci : le retirer de « À traiter » (il reviendra s'il change ou au redéploiement)">✓ Vu</button>
+                          </span>
+                        )
+                      })()}
                       {machine.deployed_at && machine.status === 'deployed' && (
                         <span className="block text-[10px] font-mono text-slate-700 mt-0.5">
                           {new Date(machine.deployed_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
@@ -1689,6 +1744,35 @@ export default function App() {
       {/* ── Modale : changement de mot de passe ──────────────────────────── */}
       {showSettingsModal && (
         <SettingsModal token={auth.token} onClose={() => setShowSettingsModal(false)} />
+      )}
+
+      {/* ── Modale : acquitter un souci ──────────────────────────────────── */}
+      {aAcquitter && (
+        <div className="osiris-overlay" {...fermerSiClicDehors(() => setAAcquitter(null))}>
+          <div className="osiris-modal w-full max-w-md">
+            <div className="osiris-modal-header">
+              <span className="text-sm font-semibold">Acquitter — {aAcquitter.hostname}</span>
+              <button onClick={() => setAAcquitter(null)} className="text-slate-600 hover:text-slate-300 cursor-pointer transition-colors p-1"><IcoX cls="w-4 h-4" /></button>
+            </div>
+            <form className="p-6 space-y-4" onSubmit={e => { e.preventDefault(); acquitter() }}>
+              <p className="text-xs text-amber-400">{aAcquitter.raison}</p>
+              <p className="text-[11px] text-slate-500">
+                La machine sort de « À traiter ». Elle y revient d'elle-même si le souci change
+                (autre test en échec, déploiement bloqué…) ou si elle est redéployée.
+              </p>
+              <div className="space-y-1.5">
+                <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Note (facultatif)</label>
+                <input autoFocus className="osiris-input w-full" maxLength={2000}
+                  placeholder="ex. WithSecure installé à la main"
+                  value={noteAcquittement} onChange={e => setNoteAcquittement(e.target.value)} />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setAAcquitter(null)} className="osiris-btn-ghost">Annuler</button>
+                <button type="submit" className="osiris-btn">Acquitter</button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* ── Modale : aide import CSV ─────────────────────────────────────── */}

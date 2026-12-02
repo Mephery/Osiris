@@ -172,8 +172,18 @@ export interface Machine {
   derniere_ligne?: string | null;
   /** Depuis quand la machine est dans son statut (ISO) : dernier évènement, ou création. */
   statut_depuis?: string | null;
+  /** Souci « À traiter » qu'un opérateur a vu (cf. `resteATraiter`). */
+  acquittement?: Acquittement | null;
   proxmox_vm_id?: number;
   proxmox_node?: string;
+}
+
+export interface Acquittement {
+  /** La raison telle que la liste l'affichait au moment de l'acquittement. */
+  raison: string;
+  note: string;
+  par: string;
+  le: string | null;
 }
 
 export interface DriverPack {

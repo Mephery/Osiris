@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
 import { describe, expect, it } from 'vitest'
-import { comparerDatesDeploiement, correspondDate, correspondProfil, correspondType, raisonATraiter, premierDemarrageInacheve } from './filtresMachines'
+import { comparerDatesDeploiement, correspondDate, correspondProfil, correspondType, raisonATraiter, premierDemarrageInacheve, resteATraiter } from './filtresMachines'
 
 const MAINTENANT = new Date('2026-09-18T17:00:00Z').getTime()
 const ilY = (minutes: number) => new Date(MAINTENANT - minutes * 60_000).toISOString()
@@ -88,5 +88,21 @@ describe('comparerDatesDeploiement', () => {
   })
   it('laisse les fiches jamais déployées en bas dans les deux sens', () => {
     expect(trier('asc')).toEqual(['vieille', 'recente', 'jamais'])
+  })
+})
+
+describe('resteATraiter', () => {
+  const echec = { status: 'deployed', smoke_status: 'warnings', deployed_at: ilY(60), tests_en_echec: ['App : WithSecure'] }
+  it("retire la machine quand CETTE raison est acquittée", () => {
+    const raison = raisonATraiter(echec, MAINTENANT)!
+    expect(resteATraiter({ ...echec, acquittement: { raison } }, MAINTENANT)).toBeNull()
+  })
+  it('la fait revenir quand la raison change', () => {
+    const acquittee = { ...echec, acquittement: { raison: raisonATraiter(echec, MAINTENANT)! } }
+    const pire = { ...acquittee, tests_en_echec: ['App : WithSecure', 'Jonction domaine AD'] }
+    expect(resteATraiter(pire, MAINTENANT)).toBe('tests en échec : App : WithSecure, Jonction domaine AD')
+  })
+  it("ne touche pas une machine sans acquittement", () => {
+    expect(resteATraiter(echec, MAINTENANT)).toBe(raisonATraiter(echec, MAINTENANT))
   })
 })
