@@ -275,6 +275,11 @@ export interface Application {
   icon: string;
   install_type?: string;
   installer_file?: string;
+  installer_config_file?: string;
+  /** Arguments silencieux de l'installeur dédié (MSI/EXE). */
+  install_args?: string;
+  /** Nom cherché dans « Programmes et fonctionnalités » au contrôle de fin. */
+  detect_name?: string;
   /** Script bash exécuté après l'apt-get install de ce paquet, au premier démarrage. */
   linux_post_install?: string;
   /** Source Linux : apt | depot | deb | snap | utilisateur. */

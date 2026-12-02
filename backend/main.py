@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import re
+from pathlib import Path
 import ssl
 import secrets
 import string
@@ -24,7 +25,7 @@ from typing import Optional
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 from passlib.hash import sha512_crypt
-from fastapi import HTTPException, FastAPI, Request, Response, Depends, Header, WebSocket, WebSocketDisconnect, BackgroundTasks, Query
+from fastapi import HTTPException, FastAPI, Request, Response, Depends, Header, WebSocket, WebSocketDisconnect, BackgroundTasks, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 import jetons
 import licences
@@ -2252,6 +2253,14 @@ class ApplicationCreate(SQLModel):
     linux_repo_key: str = ""
     snap_classic: bool = False
     linux_user_script: str = ""
+    # Installation Windows : winget, ou installeur dédié servi par OSIRIS (cf.
+    # _valider_installeur_windows). Créables depuis l'écran depuis le 02/12 :
+    # avant, une application MSI/EXE ne s'ajoutait qu'en base.
+    install_type: str = "winget"
+    installer_file: str = ""
+    installer_config_file: str = ""
+    install_args: str = ""
+    detect_name: str = ""
 
 
 class ApplicationPatch(SQLModel):
@@ -2266,6 +2275,11 @@ class ApplicationPatch(SQLModel):
     linux_repo_key: Optional[str] = None
     snap_classic: Optional[bool] = None
     linux_user_script: Optional[str] = None
+    install_type: Optional[str] = None
+    installer_file: Optional[str] = None
+    installer_config_file: Optional[str] = None
+    install_args: Optional[str] = None
+    detect_name: Optional[str] = None
 
 
 SOURCES_LINUX = ("apt", "depot", "deb", "snap", "utilisateur")
@@ -2316,10 +2330,58 @@ def _valider_source_linux(a: Application) -> None:
             refus("script de première connexion obligatoire")
 
 
+INSTALLEURS_DIR = Path("static/installers")
+# Fichiers servis aux machines : un nom simple, sans chemin, avec une extension
+# attendue. Le nom finit dans l'URL de téléchargement et dans le script.
+_NOM_INSTALLEUR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+EXTENSIONS_INSTALLEUR = (".msi", ".exe", ".xml", ".ini", ".cfg", ".json", ".zip", ".mst")
+# Caractères qui sortiraient de la chaîne PowerShell où chaque champ est écrit :
+# arguments entre apostrophes, noms entre guillemets. Le script tourne en
+# administrateur sur chaque poste : une apostrophe dans les arguments cassait
+# l'installation de TOUS les postes du profil, ou y exécutait autre chose.
+_INTERDITS_ARGS = set("'\r\n\x00`")
+_INTERDITS_NOM = set("'\"$`\r\n\x00")
+
+
+def _nom_installeur_valide(nom: str) -> bool:
+    return bool(_NOM_INSTALLEUR.match(nom)) and nom.lower().endswith(EXTENSIONS_INSTALLEUR) \
+        and ".." not in nom
+
+
+def _valider_installeur_windows(a: Application) -> None:
+    """Refuse (422) une installation Windows qui ne pourrait pas marcher."""
+    def refus(msg: str):
+        raise HTTPException(status_code=422, detail=f"Installation Windows : {msg}")
+    if a.install_type not in ("winget", "msi", "exe"):
+        refus("type inconnu (winget, msi ou exe)")
+    if a.install_type == "winget":
+        return
+    for nom, valeur in (("nom de l'application", a.name), ("nom de détection", a.detect_name)):
+        if set(valeur or "") & _INTERDITS_NOM:
+            refus(f"le {nom} ne peut contenir ni guillemet, ni apostrophe, ni $, ni `")
+    if set(a.install_args or "") & _INTERDITS_ARGS:
+        refus("les arguments ne peuvent contenir ni apostrophe, ni `, ni retour à la ligne")
+    if not a.installer_file:
+        refus("choisissez le fichier d'installation")
+    for f in (a.installer_file, a.installer_config_file):
+        if not f:
+            continue
+        if not _nom_installeur_valide(f):
+            refus(f"nom de fichier refusé : {f}")
+        if not (INSTALLEURS_DIR / f).is_file():
+            refus(f"fichier absent d'OSIRIS : {f} (envoyez-le d'abord)")
+    if a.install_type == "msi" and not a.installer_file.lower().endswith(".msi"):
+        refus("un type MSI attend un fichier .msi")
+    if a.install_type == "exe" and not a.installer_file.lower().endswith(".exe"):
+        refus("un type EXE attend un fichier .exe")
+
+
 def _app_dict(a: Application) -> dict:
     return {"id": a.id, "name": a.name, "winget_id": a.winget_id,
             "apt_package": a.apt_package, "category": a.category, "icon": a.icon,
             "install_type": a.install_type, "installer_file": a.installer_file,
+            "installer_config_file": a.installer_config_file, "install_args": a.install_args,
+            "detect_name": a.detect_name,
             "linux_post_install": a.linux_post_install,
             "linux_source": a.linux_source or "apt", "linux_repo": a.linux_repo,
             "linux_repo_key": a.linux_repo_key, "snap_classic": a.snap_classic,
@@ -2339,6 +2401,7 @@ def create_app(body: ApplicationCreate, current_user: User = Depends(require_adm
     with Session(engine) as session:
         app_obj = Application(**body.model_dump())
         _valider_source_linux(app_obj)
+        _valider_installeur_windows(app_obj)
         session.add(app_obj)
         session.commit()
         session.refresh(app_obj)
@@ -2356,10 +2419,71 @@ def patch_app(app_id: int, body: ApplicationPatch, current_user: User = Depends(
             if value is not None:
                 setattr(app_obj, field, value)
         _valider_source_linux(app_obj)
+        _valider_installeur_windows(app_obj)
         session.add(app_obj)
         session.commit()
         session.refresh(app_obj)
         return _app_dict(app_obj)
+
+
+@app.get("/apps/installeurs", dependencies=[Depends(require_admin)])
+def lister_installeurs():
+    """Fichiers d'installation déposés sur OSIRIS, et les applications qui s'en servent."""
+    with Session(engine) as session:
+        apps_ = session.exec(select(Application)).all()
+    fichiers = []
+    for p in sorted(INSTALLEURS_DIR.iterdir()) if INSTALLEURS_DIR.is_dir() else []:
+        if not p.is_file() or not _nom_installeur_valide(p.name):
+            continue
+        st = p.stat()
+        fichiers.append({
+            "nom": p.name, "taille": st.st_size,
+            "modifie_le": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(),
+            "utilise_par": [a.name for a in apps_ if p.name in (a.installer_file, a.installer_config_file)],
+        })
+    return fichiers
+
+
+@app.post("/apps/installeurs", status_code=201)
+async def envoyer_installeur(fichier: UploadFile, remplacer: bool = False,
+                             current_user: User = Depends(require_admin)):
+    """Dépose un installeur (MSI/EXE) ou son fichier compagnon sur OSIRIS.
+
+    Remplacer un fichier existant change ce que recevront TOUS les prochains
+    déploiements des applications qui s'en servent : il faut le demander
+    explicitement, et c'est tracé.
+    """
+    nom = Path(fichier.filename or "").name
+    if not _nom_installeur_valide(nom):
+        raise HTTPException(status_code=422, detail=(
+            "Nom de fichier refusé : lettres, chiffres, . _ - seulement, extension "
+            + ", ".join(EXTENSIONS_INSTALLEUR)))
+    INSTALLEURS_DIR.mkdir(parents=True, exist_ok=True)
+    cible = INSTALLEURS_DIR / nom
+    existait = cible.exists()
+    if existait and not remplacer:
+        raise HTTPException(status_code=409, detail=f"{nom} existe déjà sur OSIRIS : cochez « remplacer » pour l'écraser.")
+    # Écrit à côté puis renommé : un envoi coupé ne laisse jamais un installeur
+    # tronqué à la place du bon.
+    tmp = INSTALLEURS_DIR / f".{nom}.{secrets.token_hex(4)}.partiel"
+    taille = 0
+    sha = hashlib.sha256()
+    try:
+        with open(tmp, "wb") as out:
+            while bloc := await fichier.read(1024 * 1024):
+                taille += len(bloc)
+                sha.update(bloc)
+                out.write(bloc)
+        if taille == 0:
+            raise HTTPException(status_code=422, detail="Fichier vide")
+        os.replace(tmp, cible)
+    finally:
+        tmp.unlink(missing_ok=True)
+    with Session(engine) as session:
+        _log(session, current_user, "replace_installer" if existait else "upload_installer",
+             details={"fichier": nom, "taille": taille, "sha256": sha.hexdigest()})
+        session.commit()
+    return {"nom": nom, "taille": taille, "sha256": sha.hexdigest(), "remplace": existait}
 
 
 @app.delete("/apps/{app_id}", status_code=204)

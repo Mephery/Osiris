@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
 import { EditeurLinux } from './CatalogueLinux'
+import { EditeurWindows } from './CatalogueWindows'
 import { libelleSourceLinux } from './sourcesLinux'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Toaster, toast } from 'sonner'
@@ -145,6 +146,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(preferredTheme)
   // Application dont le script de post-installation Linux est déplié, s'il y en a une
   const [editingAppScript, setEditingAppScript] = useState<number | null>(null)
+  const [editingAppWindows, setEditingAppWindows] = useState<number | null>(null)
 
   // ── Profils (liste partagée ; le state d'édition vit dans ProfilesSection) ──
   const [profiles, setProfiles] = useState<Profile[]>([])
@@ -1119,12 +1121,18 @@ export default function App() {
                         <span className="text-[10px] text-slate-600 font-mono flex-shrink-0">{a.category}</span>
                       </span>
                       <div className="flex items-center gap-3 flex-shrink-0">
-                        <span className="font-mono text-[10px] text-slate-600 truncate max-w-[140px]">{a.winget_id || a.apt_package}</span>
+                        <span className="font-mono text-[10px] text-slate-600 truncate max-w-[140px]">{a.winget_id || a.installer_file || a.apt_package}</span>
                         {a.apt_package && (
                           <span className="text-[10px] text-slate-600 flex-shrink-0">{libelleSourceLinux(a.linux_source)}</span>
                         )}
                         <button
-                          onClick={() => setEditingAppScript(editingAppScript === a.id ? null : a.id)}
+                          onClick={() => { setEditingAppWindows(editingAppWindows === a.id ? null : a.id); setEditingAppScript(null) }}
+                          className="osiris-action-btn"
+                          title="Installation Windows (winget ou installeur MSI/EXE)">
+                          {a.winget_id || a.installer_file ? '🪟✓' : '🪟'}
+                        </button>
+                        <button
+                          onClick={() => { setEditingAppScript(editingAppScript === a.id ? null : a.id); setEditingAppWindows(null) }}
                           className="osiris-action-btn"
                           title="Installation Linux">
                           {a.apt_package ? '🐧✓' : '🐧'}
@@ -1134,6 +1142,9 @@ export default function App() {
                     </div>
                     {editingAppScript === a.id && (
                       <EditeurLinux app={a} onSave={patch => handlePatchApp(a.id, patch)} />
+                    )}
+                    {editingAppWindows === a.id && auth && (
+                      <EditeurWindows app={a} token={auth.token} onSave={patch => handlePatchApp(a.id, patch)} />
                     )}
                   </li>
                 ))}
