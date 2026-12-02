@@ -1679,6 +1679,15 @@ export default function App() {
             onSaveUserEmail={(email) => fetch(`${API_URL}/machines/${machine.mac}`, { method: 'PATCH', headers: { ...authHeader(auth.token), 'Content-Type': 'application/json' }, body: JSON.stringify({ user_email: email }) }).then(r => lireReponse(r, 'Enregistrement refusé')).then(() => fetchAll(auth.token)).catch((e: Error) => toast.error(e.message))}
             onSaveNotes={(notes) => saveNotes(machine.mac, notes)}
             onClose={() => setDetailMac(null)}
+            onMaterielRemplace={nouvelle => {
+              // La fiche change de clé : on la renomme tout de suite dans la liste
+              // (sinon le panneau se fermerait faute de la retrouver), puis on relit.
+              setMachines(prev => prev.map(m => m.mac === detailMac
+                ? { ...m, mac: nouvelle, hw_serial: '', hw_model: '', hw_cpu: '', hw_ram_gb: 0, hw_disk_gb: 0, hw_disk_type: '', driver_pack_id: null }
+                : m))
+              openDetail(nouvelle)
+              fetchAll(auth.token, selectedOrg)
+            }}
             vm={machine.proxmox_vm_id ? {
               consoleUrl,
               powerState: vmPowerState[machine.mac] ?? null,

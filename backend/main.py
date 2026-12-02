@@ -4993,6 +4993,80 @@ def report_machine_status(request: Request, mac: str, status: str, background_ta
     return {"detail": "Statut mis à jour"}
 
 
+class RemplacementMateriel(SQLModel):
+    nouvelle_mac: str
+
+
+@app.post("/machines/{mac}/remplacer-materiel")
+def remplacer_materiel(mac: str, body: RemplacementMateriel, current_user: User = Depends(require_admin)):
+    """La fiche passe à un autre PC (ancien grillé, changé de modèle...).
+
+    La MAC est la clé de toute l'API et du journal : on ne la modifiait qu'en
+    base, à la main (PCWS076, 27/11). Ici, en une transaction : la fiche, son
+    journal de déploiement, son historique et sa capture suivent la nouvelle
+    MAC ; l'inventaire matériel et le pack de pilotes, qui décrivaient l'ancien
+    PC, sont vidés (sinon les pilotes seraient choisis pour l'ancien modèle).
+    Le journal d'audit n'est PAS réécrit : l'entrée du remplacement cite
+    l'ancienne MAC. Il reste à cliquer « Redéployer ».
+    """
+    ancienne = validate_mac(mac)
+    nouvelle = validate_mac(body.nouvelle_mac)
+    if nouvelle == ancienne:
+        raise HTTPException(status_code=422, detail="C'est déjà la MAC de cette fiche.")
+    with Session(engine) as session:
+        machine = session.exec(select(Machine).where(Machine.mac == ancienne)).first()
+        if not machine:
+            raise HTTPException(status_code=404, detail="Machine introuvable")
+        if machine.hypervisor_id is not None:
+            raise HTTPException(status_code=422, detail=(
+                "Une VM n'a pas de matériel à remplacer : sa MAC appartient à l'hyperviseur."))
+        if machine.status == "deploying":
+            raise HTTPException(status_code=409, detail=(
+                "Déploiement en cours : attendez la fin (ou l'échec) avant de changer de PC."))
+        autre = session.exec(select(Machine).where(
+            (Machine.mac == nouvelle) | (Machine.deploy_mac == nouvelle))).first()
+        if autre:
+            raise HTTPException(status_code=409, detail=(
+                f"Cette MAC est déjà utilisée par la fiche {autre.hostname}"
+                f"{' (adaptateur USB)' if autre.deploy_mac == nouvelle else ''}."))
+        if session.get(CaptureJob, nouvelle):
+            raise HTTPException(status_code=409, detail="Une capture existe déjà pour cette MAC.")
+
+        inventaire = {k: getattr(machine, k) for k in (
+            "hw_serial", "hw_model", "hw_sysid", "hw_cpu", "hw_ram_gb", "hw_disk_gb", "hw_disk_type")}
+        details = {"ancienne_mac": ancienne, "nouvelle_mac": nouvelle,
+                   "ancien_materiel": {k: v for k, v in inventaire.items() if v},
+                   "ancien_pack_pilotes": machine.driver_pack_id}
+
+        for table in (DeployLogLine, DeploymentEvent):
+            for ligne in session.exec(select(table).where(table.mac == ancienne)).all():
+                ligne.mac = nouvelle
+                session.add(ligne)
+        capture = session.get(CaptureJob, ancienne)
+        if capture:
+            # Clé primaire : on recrée la ligne sous la nouvelle MAC.
+            donnees = capture.model_dump()
+            donnees["mac"] = nouvelle
+            session.delete(capture)
+            session.flush()
+            session.add(CaptureJob(**donnees))
+
+        machine.mac = nouvelle
+        for k, v in inventaire.items():
+            setattr(machine, k, 0 if isinstance(v, int) else "")
+        machine.driver_pack_id = None
+        machine.ip_constatee = ""
+        machine.ip_constatee_at = None
+        session.add(machine)
+        _log(session, current_user, "replace_hardware", target_mac=nouvelle, details=details)
+        session.commit()
+
+    # Caches en mémoire indexés par MAC : rien ne doit rester sous l'ancienne.
+    for cache in (_deploy_progress, _capture_jobs, _bail_a_l_envoi, _installeur_derniere):
+        cache.pop(ancienne, None)
+    return {"mac": nouvelle, "ancienne_mac": ancienne}
+
+
 @app.get("/machines/{mac}/history", dependencies=[Depends(get_current_user)])
 def get_machine_history(mac: str):
     """Retourne les 20 derniers événements de déploiement pour une machine."""

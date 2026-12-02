@@ -10,6 +10,7 @@ import { commandeSsh, provenanceAdresse, type AdresseMachine } from './adresseMa
 import { IcoX, IcoTerminal, IcoCamera, IcoDownload } from './icons'
 import { premierDemarrageInacheve } from './filtresMachines'
 import { fermerSiClicDehors } from './clicDehors'
+import { RemplacerMateriel } from './RemplacerMateriel'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
@@ -47,6 +48,8 @@ interface MachineDetailPanelProps {
   onSaveUserEmail: (email: string) => void
   onSaveNotes: (notes: string) => void
   onClose: () => void
+  /** La fiche suit désormais une autre MAC (matériel remplacé). */
+  onMaterielRemplace: (nouvelleMac: string) => void
   vm?: VmProps
 }
 
@@ -57,7 +60,7 @@ const copy = (text: string, label: string) => {
 
 export function MachineDetailPanel({
   machine, token, isAdmin, profileName, deployLog, onDownloadLog, history, bitlocker, onFetchBitlockerKey,
-  lapsPassword, onFetchLapsPassword, onSaveUserName, onSaveUserEmail, onSaveNotes, onClose, vm,
+  lapsPassword, onFetchLapsPassword, onSaveUserName, onSaveUserEmail, onSaveNotes, onClose, onMaterielRemplace, vm,
 }: MachineDetailPanelProps) {
   const logRef = useRef<HTMLPreElement | null>(null)
   // Heure d'ouverture de la fiche : le rendu doit rester pur (pas de Date.now() dedans).
@@ -274,6 +277,11 @@ export function MachineDetailPanel({
                 {machine.hw_serial && <span className="text-slate-600">S/N : {machine.hw_serial}</span>}
               </div>
             </div>
+          )}
+
+          {/* ── Remplacer le matériel (admins, PC physiques) ── */}
+          {isAdmin && machine.hypervisor_id == null && (
+            <RemplacerMateriel machine={machine} token={token} onRemplace={onMaterielRemplace} />
           )}
 
           {/* ── Chiffrement du disque (admins uniquement) : BitLocker, ou LUKS + TPM
