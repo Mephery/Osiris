@@ -6,7 +6,7 @@ import type { Profile, Application, WimFile, DomainConfig, Organization } from '
 import { authHeader } from './types'
 import { lireReponse } from './api'
 import { IcoX, IcoPencil } from './icons'
-import { APP_LOGOS } from './appIconMap'
+import { LogoApplication } from './appIcons'
 import { ResumeProfil } from './ResumeProfil'
 import { compteSaisiDansLeProfil, ficheDuProfil, libelleFiche } from './profilAd'
 import { fermerSiClicDehors } from './clicDehors'
@@ -92,11 +92,10 @@ function AppGrid({ apps, selected, onToggle }: { apps: Application[]; selected: 
     <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
       {apps.map(a => {
         const on = selected.has(String(a.id))
-        const Logo = APP_LOGOS[a.name]
         return (
           <button key={a.id} type="button" onClick={() => onToggle(a.id)} title={a.name}
             className={`osiris-app-card ${on ? 'osiris-app-card--selected' : ''}`}>
-            {Logo ? <Logo cls="w-6 h-6" /> : <span className="osiris-app-card-icon">{a.icon}</span>}
+            <LogoApplication nom={a.name} cls="w-6 h-6" />
             <span className="osiris-app-card-name">{a.name}</span>
           </button>
         )

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
-import { EditeurLinux } from './CatalogueLinux'
-import { EditeurWindows } from './CatalogueWindows'
-import { libelleSourceLinux } from './sourcesLinux'
+import { CatalogueApplications } from './CatalogueApplications'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Toaster, toast } from 'sonner'
 import './App.css'
@@ -136,17 +134,10 @@ export default function App() {
   const [newUserEmail, setNewUserEmail] = useState('')
   const [newUserPass, setNewUserPass]   = useState('')
   const [newUserRole, setNewUserRole]   = useState('technician')
-  const [newAppName, setNewAppName]           = useState('')
-  const [newAppWingetId, setNewAppWingetId]   = useState('')
-  const [newAppAptPackage, setNewAppAptPackage] = useState('')
-  const [newAppCategory, setNewAppCategory]   = useState('tools')
-  const [newAppIcon, setNewAppIcon]           = useState('📦')
   // Thème clair / sombre. Déjà appliqué sur <html> au démarrage (cf. main.tsx) :
   // on ne fait que refléter l'état courant pour l'icône du bouton.
   const [theme, setTheme] = useState<Theme>(preferredTheme)
   // Application dont le script de post-installation Linux est déplié, s'il y en a une
-  const [editingAppScript, setEditingAppScript] = useState<number | null>(null)
-  const [editingAppWindows, setEditingAppWindows] = useState<number | null>(null)
 
   // ── Profils (liste partagée ; le state d'édition vit dans ProfilesSection) ──
   const [profiles, setProfiles] = useState<Profile[]>([])
@@ -875,24 +866,6 @@ export default function App() {
 
   // ── Admin : catalogue d'applications ────────────────────────────────────────
 
-  const handleCreateApp = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    fetch(`${API_URL}/apps`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader(auth.token) },
-      body: JSON.stringify({
-        name: newAppName, winget_id: newAppWingetId, apt_package: newAppAptPackage,
-        category: newAppCategory, icon: newAppIcon,
-      }),
-    })
-      .then((res) => lireReponse(res, 'Création refusée'))
-      .then(() => {
-        setNewAppName(''); setNewAppWingetId(''); setNewAppAptPackage(''); setNewAppIcon('📦')
-        fetchApps(auth.token); toast.success('Application ajoutée')
-      })
-      .catch((err) => toast.error(err.message))
-  }
-
   const handlePatchApp = (id: number, patch: Partial<Application>) => {
     fetch(`${API_URL}/apps/${id}`, {
       method: 'PATCH',
@@ -1107,69 +1080,10 @@ export default function App() {
             </div>
             )}
 
-            {/* Catalogue d'applications (winget / apt) */}
+            {/* Catalogue d'applications : recherche, groupes, Windows et Linux */}
             {adminSubTab === 'apps' && (
-            <div className="osiris-table-wrap p-5 space-y-4">
-              <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Applications</h2>
-              <ul className="space-y-1 max-h-64 overflow-y-auto">
-                {apps.map(a => (
-                  <li key={a.id} className="text-sm py-1 border-b border-slate-800/50 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className="flex-shrink-0">{a.icon}</span>
-                        <span className="text-white truncate">{a.name}</span>
-                        <span className="text-[10px] text-slate-600 font-mono flex-shrink-0">{a.category}</span>
-                      </span>
-                      <div className="flex items-center gap-3 flex-shrink-0">
-                        <span className="font-mono text-[10px] text-slate-600 truncate max-w-[140px]">{a.winget_id || a.installer_file || a.apt_package}</span>
-                        {a.apt_package && (
-                          <span className="text-[10px] text-slate-600 flex-shrink-0">{libelleSourceLinux(a.linux_source)}</span>
-                        )}
-                        <button
-                          onClick={() => { setEditingAppWindows(editingAppWindows === a.id ? null : a.id); setEditingAppScript(null) }}
-                          className="osiris-action-btn"
-                          title="Installation Windows (winget ou installeur MSI/EXE)">
-                          {a.winget_id || a.installer_file ? '🪟✓' : '🪟'}
-                        </button>
-                        <button
-                          onClick={() => { setEditingAppScript(editingAppScript === a.id ? null : a.id); setEditingAppWindows(null) }}
-                          className="osiris-action-btn"
-                          title="Installation Linux">
-                          {a.apt_package ? '🐧✓' : '🐧'}
-                        </button>
-                        <button onClick={() => handleDeleteApp(a.id)} className="osiris-action-btn osiris-action-btn--danger" title="Supprimer"><IcoX /></button>
-                      </div>
-                    </div>
-                    {editingAppScript === a.id && (
-                      <EditeurLinux app={a} onSave={patch => handlePatchApp(a.id, patch)} />
-                    )}
-                    {editingAppWindows === a.id && auth && (
-                      <EditeurWindows app={a} token={auth.token} onSave={patch => handlePatchApp(a.id, patch)} />
-                    )}
-                  </li>
-                ))}
-                {apps.length === 0 && <li className="text-slate-700 text-xs font-mono">Aucune application</li>}
-              </ul>
-              <form onSubmit={handleCreateApp} className="space-y-2 pt-2">
-                <div className="flex gap-2">
-                  <input required placeholder="Nom (ex: Google Chrome)" value={newAppName} onChange={e => setNewAppName(e.target.value)} className="osiris-input text-xs flex-1 min-w-0" />
-                  <input placeholder="Icône (emoji)" value={newAppIcon} onChange={e => setNewAppIcon(e.target.value)} className="osiris-input text-xs w-20 flex-shrink-0 text-center" />
-                </div>
-                <input placeholder="ID winget (ex: Google.Chrome)" value={newAppWingetId} onChange={e => setNewAppWingetId(e.target.value)} className="osiris-input text-xs w-full font-mono" />
-                <input placeholder="Paquet(s) Ubuntu (ex: chromium) — autres sources : 🐧 après création" value={newAppAptPackage} onChange={e => setNewAppAptPackage(e.target.value)} className="osiris-input text-xs w-full font-mono" />
-                <div className="flex gap-2">
-                  <select value={newAppCategory} onChange={e => setNewAppCategory(e.target.value)} className="osiris-input text-xs flex-1">
-                    <option value="tools">Outils</option>
-                    <option value="office">Bureautique</option>
-                    <option value="browser">Navigateur</option>
-                    <option value="security">Sécurité</option>
-                    <option value="dev">Développement</option>
-                    <option value="media">Multimédia</option>
-                  </select>
-                  <button type="submit" className="osiris-btn text-xs px-3 flex-shrink-0">+</button>
-                </div>
-              </form>
-            </div>
+              <CatalogueApplications apps={apps} token={auth.token} onChange={() => fetchApps(auth.token)}
+                onPatch={handlePatchApp} onDelete={handleDeleteApp} />
             )}
 
             {/* Profils de déploiement (liste + création + modales) */}
