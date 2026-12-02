@@ -4267,8 +4267,21 @@ async def delete_snapshot(mac: str, name: str, _: User = Depends(require_admin))
         await _proxmox_wait_task(h, node, upid)
 
 
+def _signaler_fiche(background_tasks: BackgroundTasks, mac: str) -> None:
+    """Prévient les écrans ouverts que la fiche a changé (clés, inventaire…).
+
+    Seuls le statut, l'avancement et les tests étaient diffusés : une clé
+    BitLocker ou un mot de passe LAPS remonté n'apparaissait qu'après avoir
+    rafraîchi la page. On n'envoie PAS la valeur — l'écran relit la fiche, et
+    les secrets restent derrière leur bouton (et leur trace d'audit).
+    Tâche de fond : diffusée dans la boucle de l'API, après la réponse.
+    """
+    background_tasks.add_task(manager.broadcast, {"type": "fiche", "mac": mac})
+
+
 @app.post("/machines/{mac}/hardware")
-def post_hardware(mac: str, data: dict, jeton: Optional[str] = Header(None, alias=jetons.ENTETE)):
+def post_hardware(mac: str, data: dict, background_tasks: BackgroundTasks,
+                  jeton: Optional[str] = Header(None, alias=jetons.ENTETE)):
     """Remonte les infos materiel collectees au premier demarrage (sans auth - appele par la machine)."""
     clean_mac = validate_mac(mac)
     _controler_jeton_mac(clean_mac, jeton, "hardware")
@@ -4284,11 +4297,13 @@ def post_hardware(mac: str, data: dict, jeton: Optional[str] = Header(None, alia
         machine.hw_cpu    = (data.get("cpu") or "")[:128]
         session.add(machine)
         session.commit()
+    _signaler_fiche(background_tasks, clean_mac)
     return {"detail": "ok"}
 
 
 @app.post("/machines/{mac}/bitlocker-key")
-def post_bitlocker_key(mac: str, data: dict, jeton: Optional[str] = Header(None, alias=jetons.ENTETE)):
+def post_bitlocker_key(mac: str, data: dict, background_tasks: BackgroundTasks,
+                       jeton: Optional[str] = Header(None, alias=jetons.ENTETE)):
     """Stocke la cle de recuperation et/ou le PIN BitLocker chiffres (sans auth - appele par la machine en firstboot)."""
     clean_mac = validate_mac(mac)
     _controler_jeton_mac(clean_mac, jeton, "bitlocker-key")
@@ -4313,6 +4328,7 @@ def post_bitlocker_key(mac: str, data: dict, jeton: Optional[str] = Header(None,
             machine.bitlocker_pin = encrypt(pin)
         session.add(machine)
         session.commit()
+    _signaler_fiche(background_tasks, clean_mac)
     return {"detail": "ok"}
 
 
@@ -4334,7 +4350,8 @@ def get_bitlocker_key(mac: str, current_user: User = Depends(require_admin)):
 
 
 @app.post("/machines/{mac}/laps-password")
-def post_laps_password(mac: str, data: dict, jeton: Optional[str] = Header(None, alias=jetons.ENTETE)):
+def post_laps_password(mac: str, data: dict, background_tasks: BackgroundTasks,
+                       jeton: Optional[str] = Header(None, alias=jetons.ENTETE)):
     """Stocke le mot de passe admin local (LAPS) chiffre (sans auth - appele par la machine en firstboot ou rotation)."""
     clean_mac = validate_mac(mac)
     _controler_jeton_mac(clean_mac, jeton, "laps-password")
@@ -4357,6 +4374,7 @@ def post_laps_password(mac: str, data: dict, jeton: Optional[str] = Header(None,
         machine.laps_rotated_at = datetime.now(timezone.utc)
         session.add(machine)
         session.commit()
+    _signaler_fiche(background_tasks, clean_mac)
     return {"detail": "ok"}
 
 

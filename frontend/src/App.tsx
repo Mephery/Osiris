@@ -61,9 +61,12 @@ export default function App() {
   const [machines, setMachines]     = useState<Machine[]>([])
   // Toujours à jour, pour lire le hostname courant depuis le handler WebSocket (fermeture figée sur [auth]).
   const machinesRef = useRef<Machine[]>([])
+  // Organisation filtrée, lue par le direct (qui ne se reconnecte pas à chaque changement).
+  const orgRef = useRef<number | null>(null)
   useEffect(() => { machinesRef.current = machines }, [machines])
   const [orgs, setOrgs]             = useState<Organization[]>([])
   const [selectedOrg, setSelectedOrg] = useState<number | null>(null)
+  useEffect(() => { orgRef.current = selectedOrg }, [selectedOrg])
   const [loading, setLoading]       = useState(true)
   const [error, setError]           = useState<string | null>(null)
 
@@ -369,7 +372,16 @@ export default function App() {
       .then((res) => { if (res.status === 401) { setAuth(null); throw new Error("Session expirée") } if (!res.ok) throw new Error("Erreur API"); return res.json() })
       // L'erreur s'efface au SUCCÈS : sinon une erreur précédente (ex. « Session
       // expirée ») restait affichée après une reconnexion réussie
-      .then((data) => { setMachines(data); setError(null); setLoading(false) })
+      // L'avancement DISM n'arrive QUE par le direct : une relecture ne doit pas
+      // le remettre à zéro en plein déploiement.
+      .then((data: Machine[]) => {
+        setMachines(prev => {
+          const avancement = new Map(prev.map(m => [m.mac, m.dism_progress]))
+          return data.map(m => m.dism_progress === undefined && avancement.get(m.mac) !== undefined
+            ? { ...m, dism_progress: avancement.get(m.mac) } : m)
+        })
+        setError(null); setLoading(false)
+      })
       .catch((err) => { setError(err.message); setLoading(false) })
   }, [])
 
@@ -533,6 +545,7 @@ export default function App() {
     if (!auth) return
     let ws: WebSocket
     let reconnectTimer: ReturnType<typeof setTimeout>
+    let relectureTimer: ReturnType<typeof setTimeout> | undefined
 
     const connect = () => {
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -545,6 +558,24 @@ export default function App() {
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data)
         const { mac } = msg
+        // Le direct ne porte que statut, avancement et tests ; tout le reste de la
+        // fiche (clés, inventaire, IP, contrôles en échec…) ne se voyait qu'après
+        // avoir rafraîchi la page. On relit donc la liste — regroupé : un
+        // déploiement envoie plusieurs messages à la suite.
+        if (msg.type === 'fiche' || msg.type === 'smoke' || msg.status !== undefined) {
+          // Une nouvelle clé (ou un redéploiement) rend périmée celle qu'on avait
+          // affichée : on l'oublie, le bouton « Afficher » relira la bonne.
+          if (msg.type === 'fiche' || msg.status === 'pending') {
+            const oublier = <T,>(prev: Record<string, T>) => {
+              if (!(mac in prev)) return prev
+              const n = { ...prev }; delete n[mac]; return n
+            }
+            setBitlockerData(oublier); setLapsData(oublier)
+          }
+          clearTimeout(relectureTimer)
+          relectureTimer = setTimeout(() => fetchAll(auth.token, orgRef.current), 1500)
+        }
+        if (msg.type === 'fiche') return
         if (msg.log_line !== undefined) {
           setDeployLogs((prev) => ({
             ...prev,
@@ -587,8 +618,8 @@ export default function App() {
     }
 
     connect()
-    return () => { clearTimeout(reconnectTimer); ws?.close() }
-  }, [auth])
+    return () => { clearTimeout(reconnectTimer); clearTimeout(relectureTimer); ws?.close() }
+  }, [auth, fetchAll])
 
   if (pendingTotp) return (
     <div className="min-h-screen flex items-center justify-center p-4">
