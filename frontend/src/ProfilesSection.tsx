@@ -13,7 +13,7 @@ import { fermerSiClicDehors } from './clicDehors'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
-const EMPTY_PROFILE: Partial<Profile> = { os: 'ubuntu', name: '', locale: 'fr_FR.UTF-8', keyboard: 'fr', timezone: 'Europe/Paris', default_user: 'osiris', extra_packages: '', join_domain: true, domain: 'entreprise.local', domain_join_user: '', domain_join_password: '', win_image: '', win_index: 6, enable_bitlocker: true, bitlocker_pin: false, network_drives: '[]', printers: '[]', post_script: '', tv_suffix: '', app_ids: '', laps_rotation_days: 0, machine_type: 'workstation', ssh_authorized_keys: '', ntp_servers: '', apt_mirror: '', apt_proxy: '', withsecure_profile_id: '' }
+const EMPTY_PROFILE: Partial<Profile> = { os: 'ubuntu', name: '', locale: 'fr_FR.UTF-8', keyboard: 'fr', timezone: 'Europe/Paris', default_user: 'osiris', extra_packages: '', join_domain: true, domain: 'entreprise.local', domain_join_user: '', domain_join_password: '', win_image: '', win_index: 6, enable_bitlocker: true, bitlocker_pin: false, network_drives: '[]', printers: '[]', post_script: '', tv_suffix: '', app_ids: '', laps_rotation_days: 0, machine_type: 'workstation', ssh_authorized_keys: '', ntp_servers: '', apt_mirror: '', apt_proxy: '', withsecure_profile_id: '', glpi_tag: '' }
 
 interface ProfilesSectionProps {
   token: string
@@ -68,6 +68,20 @@ function PolitiqueWithSecure({ apps, selected, value, onChange }: {
     <label className="block text-[10px] text-slate-500 space-y-0.5">
       ID de profil WithSecure — vide = celui de l'organisation ; la clé reste celle de l'organisation
       <input value={value} inputMode="numeric" placeholder="ex : 12345678" onChange={e => onChange(e.target.value)}
+        className="osiris-input text-xs font-mono w-full sm:w-64" />
+    </label>
+  )
+}
+
+/** Postes seulement : l'agent GLPI n'est posé que sur eux. */
+function EtiquetteGlpi({ machineType, value, onChange }: {
+  machineType: string | undefined; value: string; onChange: (v: string) => void
+}) {
+  if (machineType === 'server') return null
+  return (
+    <label className="block text-[10px] text-slate-500 space-y-0.5">
+      Étiquette GLPI — vide = celle de l'organisation ; à remplir quand ce profil va dans une autre entité GLPI
+      <input value={value} placeholder="ex : orion-sud" autoComplete="off" spellCheck={false} onChange={e => onChange(e.target.value)}
         className="osiris-input text-xs font-mono w-full sm:w-64" />
     </label>
   )
@@ -362,6 +376,8 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
                 <AppGrid apps={eligible} selected={selected} onToggle={toggle} />
                 <PolitiqueWithSecure apps={eligible} selected={selected} value={newProfile.withsecure_profile_id ?? ''}
                   onChange={v => setNewProfile({ ...newProfile, withsecure_profile_id: v })} />
+                <EtiquetteGlpi machineType={newProfile.machine_type} value={newProfile.glpi_tag ?? ''}
+                  onChange={v => setNewProfile({ ...newProfile, glpi_tag: v })} />
               </div>
             )
           })()}
@@ -619,6 +635,8 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
                     <AppGrid apps={eligible} selected={selected} onToggle={toggle} />
                     <PolitiqueWithSecure apps={eligible} selected={selected} value={editingProfile.withsecure_profile_id ?? ''}
                       onChange={v => setEditingProfile({ ...editingProfile, withsecure_profile_id: v })} />
+                    <EtiquetteGlpi machineType={editingProfile.machine_type} value={editingProfile.glpi_tag ?? ''}
+                      onChange={v => setEditingProfile({ ...editingProfile, glpi_tag: v })} />
                   </div>
                 )
               })()}

@@ -28,6 +28,10 @@ export interface Organization {
    *  clé WithSecure. Défini = ses postes s'inscrivent seuls dans son compte TeamViewer. */
   has_teamviewer_assignment: boolean;
   teamviewer_assignment_fin: string;
+  /** Étiquette GLPI du client (ex. « pleiade ») : l'agent GLPI, posé d'office
+   *  sur chaque poste, l'envoie et GLPI range la machine dans l'entité qui porte
+   *  la même. Vide = entité par défaut de GLPI. */
+  glpi_tag: string;
 }
 
 /** Corps d'un PATCH d'organisation. `bios_password` est en ÉCRITURE SEULE : il
@@ -233,6 +237,9 @@ export interface Profile {
   /** Politique WithSecure (ex. Direction) à la place de celle de l'organisation.
    *  Vide = celle de l'organisation. La clé vient toujours de l'organisation. */
   withsecure_profile_id?: string;
+  /** Étiquette GLPI à la place de celle de l'organisation (un domaine, deux
+   *  entités GLPI : Orion). Vide = celle de l'organisation. */
+  glpi_tag?: string;
   /** Gabarit matériel des VM créées avec ce profil (valeurs par défaut du formulaire). */
   vm_vcpus: number;
   vm_ram_mb: number;

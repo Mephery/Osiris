@@ -129,6 +129,11 @@ export function OrganisationsSection({ token, orgs, onChange }: {
               <label className={etiquette}>ID d'affectation TeamViewer — {o.has_teamviewer_assignment ? <>défini (…{o.teamviewer_assignment_fin}), coller pour remplacer</> : 'non défini : mot de passe à poser à la main'}
                 <input value={brouillon.teamviewer_assignment} placeholder="À copier depuis la console TeamViewer → Configuration du déploiement" autoComplete="off" spellCheck={false} onChange={e => setBrouillon({ ...brouillon, teamviewer_assignment: e.target.value })} className="osiris-input text-xs font-mono w-full" />
               </label>
+              {/* Inventaire : l'agent GLPI de chaque poste envoie cette étiquette, et
+                  GLPI range la machine dans l'entité du client qui porte la même. */}
+              <label className={etiquette}>Étiquette GLPI — celle de l'entité du client dans GLPI, vide = entité par défaut
+                <input value={brouillon.glpi_tag} placeholder="ex : pleiade" autoComplete="off" spellCheck={false} onChange={e => setBrouillon({ ...brouillon, glpi_tag: e.target.value })} className="osiris-input text-xs font-mono w-full" />
+              </label>
               <div className="flex items-center gap-2 pt-1">
                 <button type="button" onClick={() => supprimer(o)} className="text-[10px] text-red-400 hover:text-red-300 mr-auto">Supprimer l'organisation…</button>
                 <button type="button" onClick={fermer} className="osiris-btn-ghost text-xs px-3 border border-slate-700 rounded">Annuler</button>
@@ -157,6 +162,10 @@ export function OrganisationsSection({ token, orgs, onChange }: {
                   {o.has_teamviewer_assignment
                     ? <span className="text-slate-400">TeamViewer <span className="font-mono">…{o.teamviewer_assignment_fin}</span></span>
                     : <span className="text-slate-500" title="Ses postes ne s'inscrivent pas seuls dans le compte TeamViewer">TeamViewer à la main</span>}
+                  <span className="text-slate-700"> · </span>
+                  {o.glpi_tag
+                    ? <span className="text-slate-400">GLPI <span className="font-mono">{o.glpi_tag}</span></span>
+                    : <span className="text-amber-400" title="Ses postes remontent dans l'entité par défaut de GLPI">Pas d'étiquette GLPI</span>}
                 </p>
               </div>
               <button type="button" onClick={() => ouvrir(o)} disabled={enEdition !== null}

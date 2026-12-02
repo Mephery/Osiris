@@ -949,6 +949,44 @@ else { Remove-ItemProperty -Path $uacPath2 -Name ConsentPromptBehaviorAdmin -EA 
 {% endif %}
 
 Set-Etape "Configuration (TeamViewer, r&#233;seau, scripts)"
+{% if glpi %}
+# ── Inventaire GLPI (pose d'office sur chaque poste) ──────────────────────────
+# Inventaire materiel exige par la 27001. L'etiquette de l'organisation range
+# la machine dans l'entite du client (regle d'affectation de GLPI). En service
+# (EXECMODE=1), premier inventaire tout de suite (RUNNOW=1), serveur web de
+# l'agent coupe (NO_HTTPD=1) : rien ne doit entrer sur un poste.
+Set-Detail "Agent d'inventaire GLPI"
+if (Test-EtapeFaite "glpi-agent") {
+    Write-Log "GLPI : agent deja installe (execution precedente)"
+} else {
+    $glpiMsi = Join-Path $env:TEMP "GLPI-Agent-{{ glpi.version }}-x64.msi"
+    try {
+        $ancienneProgression = $ProgressPreference
+        $ProgressPreference = 'SilentlyContinue'   # sinon le telechargement est 10x plus lent
+        Invoke-WebRequest -Uri "https://github.com/glpi-project/glpi-agent/releases/download/{{ glpi.version }}/GLPI-Agent-{{ glpi.version }}-x64.msi" `
+            -OutFile $glpiMsi -UseBasicParsing -TimeoutSec 600
+        $ProgressPreference = $ancienneProgression
+        $glpiArgs = @("/i", "`"$glpiMsi`"", "/quiet", "/norestart",
+            "SERVER=`"{{ glpi.server }}`"", "EXECMODE=1", "RUNNOW=1", "NO_HTTPD=1")
+{% if glpi.tag %}
+        $glpiArgs += "TAG={{ glpi.tag }}"
+{% endif %}
+        $p = Start-Process msiexec.exe -ArgumentList $glpiArgs -Wait -PassThru
+        if ($p.ExitCode -in @(0, 3010)) {
+            Write-Log "GLPI : agent installe, inventaire lance{{ ' (etiquette ' ~ glpi.tag ~ ')' if glpi.tag else '' }}"
+            Set-EtapeFaite "glpi-agent"
+        } else {
+            Write-Log "ECHEC : agent GLPI non installe (msiexec code $($p.ExitCode))"
+        }
+    } catch {
+        Write-Log "ECHEC : agent GLPI non telecharge - $_"
+    }
+    Remove-Item -LiteralPath $glpiMsi -Force -EA SilentlyContinue
+}
+{% if not glpi.tag %}
+Write-Log "AVERTISSEMENT : organisation sans etiquette GLPI - la machine sera rangee dans l'entite par defaut de GLPI (a saisir dans OSIRIS > Organisations)"
+{% endif %}
+{% endif %}
 # ── TeamViewer : acceptation du CLUF (mot de passe configure MANUELLEMENT) ─────
 # L'automatisation du mot de passe TeamViewer via `--passwd` a ete abandonnee :
 # la commande lance l'appli qui ne se ferme pas et FIGE le firstboot, et le
@@ -1270,6 +1308,14 @@ try {
 Add-SmokeTest "App : {{ app.name }}" $false "Licence absente pour l'organisation : non installe"
 {% endfor %}
 
+{% if glpi %}
+try {
+    $glpiSvc = Get-Service -Name "glpi-agent" -EA Stop
+    Add-SmokeTest "Inventaire GLPI" ($glpiSvc.Status -eq "Running") $(if ($glpiSvc.Status -eq "Running") { "{{ ('etiquette ' ~ glpi.tag) if glpi.tag else 'sans etiquette (entite par defaut)' }}" } else { "service $($glpiSvc.Status)" })
+} catch {
+    Add-SmokeTest "Inventaire GLPI" $false "agent absent"
+}
+{% endif %}
 $script:smokeKo = @($smokeTests | Where-Object { -not $_.ok }).Count
 # Envoi du rapport a OSIRIS
 try {

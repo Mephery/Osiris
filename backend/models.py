@@ -46,6 +46,11 @@ class Organization(SQLModel, table=True):
     # cet ID, sans mot de passe. Vide = repli sur le mot de passe du profil
     # (nom + suffixe) s'il en a un. Migration 0052.
     teamviewer_assignment: str = Field(default="")
+    # Etiquette GLPI du client (ex. « pleiade ») : envoyee par l'agent GLPI avec
+    # chaque inventaire ; la regle d'affectation de GLPI range la machine dans
+    # l'entite qui porte la meme etiquette. Pas un secret. Vide = la machine
+    # tombe dans l'entite par defaut (dit dans le journal). Migration 0054.
+    glpi_tag: str = Field(default="")
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -176,6 +181,10 @@ class Profile(SQLModel, table=True):
     # celui de l'organisation. Vide = celui de l'organisation. La CLE, elle, vient
     # toujours de l'organisation : c'est elle qui designe le client. Voir licences.py.
     withsecure_profile_id: str = Field(default="")
+    # Etiquette GLPI a envoyer a la place de celle de l'organisation : un meme
+    # domaine pour deux entites GLPI (Orion Nord / Orion Sud), une
+    # par profil. Vide = celle de l'organisation. Migration 0055.
+    glpi_tag: str = Field(default="")
 
 
 class Hypervisor(SQLModel, table=True):

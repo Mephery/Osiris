@@ -545,6 +545,7 @@ class ProfileCreate(SQLModel):
     vm_data_disk_gb: int = 0
     set_root_password: bool = False
     withsecure_profile_id: str = ""
+    glpi_tag: str = ""
 
 class ProfilePatch(SQLModel):
     # Tout champ du modele doit figurer ici. Pydantic IGNORE en silence ce qu'il
@@ -586,6 +587,7 @@ class ProfilePatch(SQLModel):
     vm_data_disk_gb: Optional[int] = None
     set_root_password: Optional[bool] = None
     withsecure_profile_id: Optional[str] = None
+    glpi_tag: Optional[str] = None
 
 class LoginRequest(SQLModel):
     email: str
@@ -980,7 +982,8 @@ def _org_dict(o: Organization) -> dict:
             "withsecure_profile_id": o.withsecure_profile_id,
             # ID d'affectation TeamViewer : même règle, secret jamais réaffiché.
             "has_teamviewer_assignment": bool(o.teamviewer_assignment),
-            "teamviewer_assignment_fin": decrypt(o.teamviewer_assignment)[-4:] if o.teamviewer_assignment else ""}
+            "teamviewer_assignment_fin": decrypt(o.teamviewer_assignment)[-4:] if o.teamviewer_assignment else "",
+            "glpi_tag": o.glpi_tag}
 
 
 @app.get("/organizations", dependencies=[Depends(get_current_user)])
@@ -1035,6 +1038,8 @@ async def patch_organization(org_id: int, request: Request, current_user: User =
                 # postes dans le compte TeamViewer du client. Jamais l'ID lui-même.
                 _log(session, current_user, "update_org_teamviewer",
                      details={"organisation": org.name, "id_defini": bool(tv)})
+            if "glpi_tag" in data:
+                org.glpi_tag = normaliser_etiquette_glpi(data["glpi_tag"])
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
         if "name" in data:
@@ -1947,6 +1952,7 @@ def _profile_dict(p: Profile, session: Session | None = None) -> dict:
         "laps_rotation_days": p.laps_rotation_days,
         "domain_config_id": p.domain_config_id,
         "withsecure_profile_id": p.withsecure_profile_id or "",
+        "glpi_tag": p.glpi_tag or "",
     }
 
 
@@ -2113,6 +2119,13 @@ def _valider_profil_ws(brut: str) -> str:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+def _valider_etiquette_glpi(brut: str) -> str:
+    try:
+        return normaliser_etiquette_glpi(brut)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.post("/profiles", status_code=201)
 def create_profile(body: ProfileCreate, current_user: User = Depends(require_admin)):
     if body.os not in ("ubuntu", "windows", "debian"):
@@ -2120,6 +2133,7 @@ def create_profile(body: ProfileCreate, current_user: User = Depends(require_adm
     with Session(engine) as session:
         data = body.model_dump()
         data["withsecure_profile_id"] = _valider_profil_ws(data["withsecure_profile_id"])
+        data["glpi_tag"] = _valider_etiquette_glpi(data["glpi_tag"])
         data["tv_suffix"] = encrypt(data.get("tv_suffix", ""))
         data["domain_join_password"] = encrypt(data.get("domain_join_password", ""))
         profile = Profile(**data)
@@ -2146,6 +2160,8 @@ def update_profile(profile_id: int, patch: ProfilePatch, current_user: User = De
                 f"OS « {changes['os']} » inconnu — attendu : ubuntu, debian ou windows."))
         if "withsecure_profile_id" in changes:
             changes["withsecure_profile_id"] = _valider_profil_ws(changes["withsecure_profile_id"])
+        if "glpi_tag" in changes:
+            changes["glpi_tag"] = _valider_etiquette_glpi(changes["glpi_tag"])
         # `_profile_dict` masque ces deux secrets en « *** », et l'écran d'édition
         # renvoie le profil tel qu'il l'a lu : sans ce filtre, enregistrer un profil
         # sans toucher au mot de passe remplaçait le mot de passe de jonction par
@@ -3118,6 +3134,45 @@ def _osiris_url_for(session: Session, machine: Machine) -> str:
 
 TV_PAQUET_LINUX = "teamviewer-host"
 
+# ── Inventaire GLPI ────────────────────────────────────────────────────────────
+# L'agent GLPI est posé d'office sur chaque POSTE (Windows et Ubuntu), pour
+# l'inventaire matériel exigé par la 27001 ; l'étiquette de l'organisation le
+# range dans la bonne entité GLPI. Adresse du serveur : une seule, dans .env
+# (GLPI_SERVER_URL) ; vide = aucun agent posé.
+GLPI_AGENT_VERSION = "1.21"
+GLPI_PAQUET_LINUX = "glpi-agent"
+_GLPI_ETIQUETTE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+
+
+def _glpi_serveur() -> str:
+    url = os.environ.get("GLPI_SERVER_URL", "").strip()
+    # Gravée dans des scripts root et un appel msiexec : rien qui puisse en sortir.
+    return url if re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~/\-]*)?", url) else ""
+
+
+def normaliser_etiquette_glpi(valeur: str) -> str:
+    """Étiquette GLPI saisie dans l'interface : minuscules, chiffres, tirets.
+    GLPI compare telle quelle ; on refuse plutôt que corriger en silence."""
+    v = (valeur or "").strip()
+    if v and not _GLPI_ETIQUETTE.fullmatch(v):
+        raise ValueError("Étiquette GLPI : minuscules, chiffres et tirets seulement (ex. « pleiade »), "
+                         "exactement celle de l'entité dans GLPI.")
+    return v
+
+
+def _glpi_context(org: Optional["Organization"], poste: bool,
+                  profile: Optional["Profile"] = None) -> Optional[dict]:
+    """L'agent GLPI à poser, ou None. Postes seulement : les serveurs sont
+    inventoriés par ailleurs (Horus, à partir de la supervision).
+
+    L'étiquette du PROFIL l'emporte sur celle de l'organisation : un même
+    domaine peut couvrir deux entités GLPI (Orion Nord et Orion Sud)."""
+    serveur = _glpi_serveur()
+    if not (poste and serveur):
+        return None
+    tag = (getattr(profile, "glpi_tag", "") or "") or (org.glpi_tag if org else "") or ""
+    return {"server": serveur, "tag": tag, "version": GLPI_AGENT_VERSION}
+
 
 def _teamviewer_linux(hostname: str, profile_ctx: dict, linux_apps: list,
                       affectation: str) -> Optional[dict]:
@@ -3152,7 +3207,8 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
                              hyperviseur: Optional[Hypervisor] = None,
                              poste_physique: bool = False,
                              chiffrer: bool = False,
-                             tv_affectation: str = "") -> str:
+                             tv_affectation: str = "",
+                             glpi: Optional[dict] = None) -> str:
     """Le script de premier démarrage Linux, rendu à partir d'un contexte explicite.
 
     Volontairement sans accès à la base : le script est aussi embarqué dans le
@@ -3162,6 +3218,12 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
     rendu impossible précisément là où on en a besoin.
     """
     valider_hostname(hostname)   # jamais un nom non contrôlé dans un script root
+    if glpi:
+        # Posé d'office avec l'étiquette : l'application du catalogue, elle,
+        # enverrait un premier inventaire SANS étiquette, et GLPI rangerait la
+        # machine dans l'entité par défaut pour de bon (une fiche existante
+        # ne change pas d'entité).
+        linux_apps = [a for a in linux_apps if getattr(a, "apt_package", "") != GLPI_PAQUET_LINUX]
     script = jinja_env.get_template("firstboot-ubuntu.sh.j2").render(
         machine={"hostname": hostname, "mac": mac, "ou": ou,
                  "post_script": post_script},
@@ -3199,6 +3261,7 @@ def _firstboot_linux_content(*, hostname: str, mac: str, ou: str, profile_ctx: d
         # Le disque a été chiffré à l'installation (même décision que user-data) :
         # le lier à la puce TPM et effacer la phrase provisoire.
         chiffrer=chiffrer,
+        glpi=glpi,
     )
     # « Etape 3/9 » : le total est celui des etapes REELLEMENT rendues pour cette
     # machine (selon profil, poste ou VM...). Compte ici plutot que tenu a la
@@ -3241,6 +3304,7 @@ def _render_linux_firstboot(mac: str, jeton: Optional[str] = None) -> Response:
         # Pas transmis aux VM : leur script voyage dans le cloud-init, stocké sur
         # l'hyperviseur ; une VM garde le mot de passe du profil si elle en a un.
         tv_affectation=decrypt(org.teamviewer_assignment) if org and org.teamviewer_assignment else "",
+        glpi=_glpi_context(org, profile.machine_type != "server" and not machine.hypervisor_id, profile),
     )
     return Response(content=content, media_type="text/plain")
 
@@ -3631,6 +3695,7 @@ def get_windows_firstboot(mac: str):
         org = session.get(Organization, machine.organization_id) if machine.organization_id else None
         bios_password = decrypt(org.bios_password or "") if org else ""
         tv_affectation = decrypt(org.teamviewer_assignment) if org and org.teamviewer_assignment else ""
+        glpi = _glpi_context(org, profile.machine_type != "server", profile)
         forced_mac = mac_from_hostname(machine.hostname, org.mac_prefix) if org else ""
         # Licences : la clé de l'organisation remplace les marqueurs. Une application
         # refusée n'est PAS installée (jamais sous la licence d'un autre client) ; le
@@ -3663,6 +3728,7 @@ def get_windows_firstboot(mac: str):
         bios_password=bios_password,
         forced_mac=forced_mac,
         tv_affectation=tv_affectation,
+        glpi=glpi,
     )
     return Response(content=content, media_type="text/plain")
 

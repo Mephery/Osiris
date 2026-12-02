@@ -1189,6 +1189,44 @@ if [ -n "$_langue" ] && [ "$_langue" != en ] && [ "$_langue" != C ] && command -
 fi
 {% endif %}
 
+{% if poste_physique and glpi %}
+# ── Inventaire GLPI (pose d'office sur chaque poste) ──────────────────────────
+# Inventaire materiel exige par la 27001. L'etiquette de l'organisation range
+# la machine dans l'entite du client (regle d'affectation de GLPI). Serveur web
+# de l'agent coupe : rien ne doit entrer sur un poste (pare-feu ferme en entree).
+_ecran "$_ETAPE_LIB - inventaire GLPI"
+if ! dpkg -s glpi-agent > /dev/null 2>&1; then
+    if curl -fsSL -m 300 https://github.com/glpi-project/glpi-agent/releases/download/{{ glpi.version }}/glpi-agent_{{ glpi.version }}-1_all.deb \
+            -o /tmp/osiris-glpi-agent.deb; then
+        timeout -k 30 1200 apt-get install -y /tmp/osiris-glpi-agent.deb > /dev/null 2>&1 \
+            || _log "ECHEC : agent GLPI non installe"
+    else
+        _log "ECHEC : agent GLPI non telecharge"
+    fi
+    rm -f /tmp/osiris-glpi-agent.deb
+fi
+if dpkg -s glpi-agent > /dev/null 2>&1; then
+    install -d /etc/glpi-agent/conf.d
+    {
+        printf 'server = %s\n' {{ glpi.server | bash_squote }}
+{% if glpi.tag %}
+        printf 'tag = %s\n' {{ glpi.tag | bash_squote }}
+{% endif %}
+        printf 'no-httpd = 1\n'
+    } > /etc/glpi-agent/conf.d/osiris.cfg
+    systemctl enable glpi-agent > /dev/null 2>&1 || true
+    systemctl restart glpi-agent > /dev/null 2>&1 || true
+    if timeout 600 glpi-agent --force > /dev/null 2>&1; then
+        _log "GLPI : inventaire envoye{{ ' (etiquette ' ~ glpi.tag ~ ')' if glpi.tag else '' }}"
+    else
+        _log "AVERTISSEMENT : premier inventaire GLPI en echec - l'agent reessaiera seul"
+    fi
+fi
+{% if not glpi.tag %}
+_log "AVERTISSEMENT : organisation sans etiquette GLPI - la machine sera rangee dans l'entite par defaut de GLPI (a saisir dans OSIRIS > Organisations)"
+{% endif %}
+{% endif %}
+
 {% if poste_physique %}
 # ── Docker : acces reserve au groupe AD declare (derogation) ──────────────────
 # Acceder a Docker revient a etre root (monter / dans un conteneur). Personne
@@ -2089,6 +2127,16 @@ if command -v dockerd > /dev/null 2>&1; then
         _non_conforme "acces a Docker non restreint"
     fi
 fi
+{% if glpi %}
+# Agent GLPI : actif, et configure vers le bon serveur avec la bonne etiquette.
+if systemctl is-active --quiet glpi-agent \
+        && grep -qxF "server = {{ glpi.server }}" /etc/glpi-agent/conf.d/osiris.cfg 2>/dev/null{% if glpi.tag %} \
+        && grep -qxF "tag = {{ glpi.tag }}" /etc/glpi-agent/conf.d/osiris.cfg{% endif %}; then
+    _add_test "Inventaire GLPI" true "{{ ('etiquette ' ~ glpi.tag) if glpi.tag else 'sans etiquette (entite par defaut)' }}"
+else
+    _add_test "Inventaire GLPI" false "agent inactif ou mal configure"
+fi
+{% endif %}
 {% endif %}
 
 {% if chiffrer %}
