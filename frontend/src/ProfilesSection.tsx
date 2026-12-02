@@ -9,6 +9,7 @@ import { IcoX, IcoPencil } from './icons'
 import { APP_LOGOS } from './appIconMap'
 import { ResumeProfil } from './ResumeProfil'
 import { compteSaisiDansLeProfil, ficheDuProfil, libelleFiche } from './profilAd'
+import { fermerSiClicDehors } from './clicDehors'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
@@ -370,7 +371,7 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
 
       {/* ── Modale : navigateur WIM (z-index au-dessus de la modale d'édition) ── */}
       {showWimPicker && (
-        <div className="osiris-overlay" style={{ zIndex: 60 }} onClick={e => { if (e.target === e.currentTarget) setShowWimPicker(null) }}>
+        <div className="osiris-overlay" style={{ zIndex: 60 }} {...fermerSiClicDehors(() => setShowWimPicker(null))}>
           <div className="osiris-modal w-full max-w-md">
             <div className="osiris-modal-header">
               <span className="text-sm font-semibold">Fichiers WIM disponibles</span>
@@ -405,7 +406,7 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
 
       {/* ── Modale : édition profil ───────────────────────────────────────── */}
       {editingProfile && (
-        <div className="osiris-overlay" onClick={e => { if (e.target === e.currentTarget) setEditingProfile(null) }}>
+        <div className="osiris-overlay" {...fermerSiClicDehors(() => setEditingProfile(null))}>
           <div className="osiris-modal">
             <div className="osiris-modal-header">
               <span className="font-semibold text-white">Éditer — {editingProfile.name}</span>
@@ -632,7 +633,7 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
 
       {/* ── Modale : confirmation suppression profil (z-index au-dessus de l'édition) ── */}
       {confirmDelete && (
-        <div className="osiris-overlay" style={{ zIndex: 60 }} onClick={e => { if (e.target === e.currentTarget) setConfirmDelete(null) }}>
+        <div className="osiris-overlay" style={{ zIndex: 60 }} {...fermerSiClicDehors(() => setConfirmDelete(null))}>
           <div className="osiris-modal osiris-modal--danger">
             <div className="osiris-modal-header" style={{ borderBottomColor: 'rgba(185,28,28,0.25)' }}>
               <h2 className="text-xs font-bold uppercase tracking-widest text-red-400">Confirmer la suppression</h2>

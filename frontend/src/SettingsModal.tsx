@@ -7,6 +7,7 @@ import { authHeader } from './types'
 import type { ApiKey } from './types'
 import { IcoX } from './icons'
 import { IntegrationsTab } from './IntegrationsTab'
+import { fermerSiClicDehors } from './clicDehors'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
@@ -118,7 +119,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
   }
 
   return (
-    <div className="osiris-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="osiris-overlay" {...fermerSiClicDehors(onClose)}>
       <div className="osiris-modal" style={{ maxWidth: '480px' }}>
         <div className="osiris-modal-header">
           <h2 className="text-xs font-bold uppercase tracking-widest text-white">Parametres du compte</h2>

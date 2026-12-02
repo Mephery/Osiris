@@ -9,6 +9,7 @@ import { lireReponse } from './api'
 import { commandeSsh, provenanceAdresse, type AdresseMachine } from './adresseMachine'
 import { IcoX, IcoTerminal, IcoCamera, IcoDownload } from './icons'
 import { premierDemarrageInacheve } from './filtresMachines'
+import { fermerSiClicDehors } from './clicDehors'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
@@ -87,7 +88,7 @@ export function MachineDetailPanel({
   }, [machine.mac, machine.status, token])
 
   return (
-    <div className="osiris-sheet-overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="osiris-sheet-overlay" {...fermerSiClicDehors(onClose)}>
       <div className="osiris-sheet">
         <div className="osiris-modal-header flex-shrink-0">
           <div className="min-w-0">

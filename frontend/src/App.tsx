@@ -35,6 +35,7 @@ import { choixEffectif, choixPossible, decrireResultat, type ChoixZabbix, type E
 import { CreationVm } from './CreationVm'
 import { correspondDate, correspondProfil, correspondType, raisonATraiter } from './filtresMachines'
 import { profilParDefaut } from './vmForm'
+import { fermerSiClicDehors } from './clicDehors'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 // ── Composant principal ────────────────────────────────────────────────────────
@@ -1678,7 +1679,7 @@ export default function App() {
 
       {/* ── Modale : aide import CSV ─────────────────────────────────────── */}
       {showCsvHint && (
-        <div className="osiris-overlay" onClick={e => { if (e.target === e.currentTarget) setShowCsvHint(false) }}>
+        <div className="osiris-overlay" {...fermerSiClicDehors(() => setShowCsvHint(false))}>
           <div className="osiris-modal w-full max-w-lg">
             <div className="osiris-modal-header">
               <span className="text-sm font-semibold">Import CSV - format attendu</span>
@@ -1746,7 +1747,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
 
       {/* ── Modale : enregistrement / édition ─────────────────────────────── */}
       {isModalOpen && (
-        <div className="osiris-overlay" onClick={(e) => { if (e.target === e.currentTarget) closeModal() }}>
+        <div className="osiris-overlay" {...fermerSiClicDehors(closeModal)}>
           <div className="osiris-modal">
             <div className="osiris-modal-header">
               <h2 className="text-xs font-bold uppercase tracking-widest text-white">
