@@ -69,12 +69,24 @@ Write-Log "=========================================="
 $script:ecranDossier = "C:\ProgramData\OSIRIS"
 $script:ecranFichier = Join-Path $script:ecranDossier "ecran.json"
 $script:etapeN = 0
-# Total = nombre d'etapes de CE script (lu dans le fichier lui-meme) : il ne
-# peut pas deriver quand on ajoute ou retire une etape.
-$script:etapesTotal = 0
-try { $script:etapesTotal = @(Select-String -LiteralPath $PSCommandPath -Pattern '^Set-Etape ' -EA Stop).Count } catch {}
+# Etapes de CE script (lues dans le fichier lui-meme) : le total ne peut pas
+# deriver quand on ajoute ou retire une etape.
+#
+# POIDS : la barre avance au prorata du TEMPS attendu, pas du nombre d'etapes.
+# Une etape vaut 1, sauf celle qui annonce `-Poids N`. Avec des parts egales, la
+# barre bondissait a la moitie en dix secondes puis restait figee pendant les
+# seize minutes des logiciels (PCWS116, 01/12) : on la croyait en panne.
+$script:etapesPoids = @()
+try {
+    $script:etapesPoids = @(Select-String -LiteralPath $PSCommandPath -Pattern '^Set-Etape ' -EA Stop |
+        ForEach-Object { if ($_.Line -match '-Poids (\d+)\s*$') { [int]$Matches[1] } else { 1 } })
+} catch {}
+$script:etapesTotal = $script:etapesPoids.Count
+# debut/largeur : la part de la barre qu'occupe l'etape en cours (0..1).
+# depuis : debut (secondes Unix) de ce qui est en cours, pour le chrono de l'ecran.
 $script:ecran = [ordered]@{ poste = "{{ machine.hostname }}"; n = 0; total = $script:etapesTotal;
-    etape = ""; detail = ""; fraction = 0.0; alerte = ""; fin = ""; finErreur = $false; fermer = $false }
+    etape = ""; detail = ""; fraction = 0.0; debut = 0.0; largeur = 0.0; depuis = 0;
+    alerte = ""; fin = ""; finErreur = $false; fermer = $false }
 function Save-Ecran {
     try {
         New-Item -ItemType Directory -Path $script:ecranDossier -Force -EA SilentlyContinue | Out-Null
@@ -82,18 +94,29 @@ function Save-Ecran {
     } catch {}
 }
 function ConvertFrom-Entites($t) { [System.Net.WebUtility]::HtmlDecode([string]$t) }
-function Set-Etape($libelle) {
+# $Poids n'est pas lu ici : il est lu dans le texte du script (cf. plus haut),
+# pour que la part de chaque etape soit connue des la premiere.
+function Set-Etape($libelle, $Poids = 1) {
     $libelle = ConvertFrom-Entites $libelle
     $script:etapeN++
     $sur = if ($script:etapesTotal) { "/$($script:etapesTotal)" } else { "" }
     Write-Log "=== Etape $($script:etapeN)$sur : $libelle ==="
     $script:ecran.n = $script:etapeN; $script:ecran.etape = $libelle
     $script:ecran.detail = ""; $script:ecran.fraction = 0.0
+    $somme = 0; foreach ($p in $script:etapesPoids) { $somme += $p }
+    if ($somme -gt 0 -and $script:etapeN -le $script:etapesPoids.Count) {
+        $avant = 0
+        for ($k = 0; $k -lt $script:etapeN - 1; $k++) { $avant += $script:etapesPoids[$k] }
+        $script:ecran.debut = $avant / $somme
+        $script:ecran.largeur = $script:etapesPoids[$script:etapeN - 1] / $somme
+    }
+    $script:ecran.depuis = [DateTimeOffset]::Now.ToUnixTimeSeconds()
     Save-Ecran
 }
 # Detail de l'etape (logiciel en cours...) ; $fraction = avancement DANS l'etape (0..1).
 function Set-Detail($texte, $fraction = 0.0) {
     $script:ecran.detail = ConvertFrom-Entites $texte; $script:ecran.fraction = [double]$fraction
+    $script:ecran.depuis = [DateTimeOffset]::Now.ToUnixTimeSeconds()
     Save-Ecran
 }
 function Set-Alerte($texte) { $script:ecran.alerte = ConvertFrom-Entites $texte; Save-Ecran }
@@ -167,8 +190,15 @@ $minuteur.Add_Tick({
     }
     $sur = if ($etat.total) { " sur $($etat.total)" } else { "" }
     $el.Etape.Text = if ($etat.n) { "${E}tape $($etat.n)$sur  -  $($etat.etape)" } else { "Pr$([char]0xE9)paration..." }
-    $el.Detail.Text = $etat.detail
-    if ($etat.total) { $el.Barre.Value = [Math]::Min(1, (($etat.n - 1) + $etat.fraction) / $etat.total) }
+    # Un installeur ne dit pas ou il en est : le chrono prouve que rien n'est fige.
+    $chrono = ""
+    if ($etat.depuis) {
+        $min = [int][Math]::Floor(([DateTimeOffset]::Now.ToUnixTimeSeconds() - $etat.depuis) / 60)
+        if ($min -ge 1) { $chrono = "depuis $min min" }
+    }
+    $el.Detail.Text = (@($etat.detail, $chrono) | Where-Object { $_ }) -join "  -  "
+    if ($etat.largeur) { $el.Barre.Value = [Math]::Min(1.0, $etat.debut + $etat.fraction * $etat.largeur) }
+    elseif ($etat.total) { $el.Barre.Value = [Math]::Min(1.0, (($etat.n - 1) + $etat.fraction) / $etat.total) }
     if ($etat.alerte) {
         $el.AlerteTexte.Text = $etat.alerte; $el.Alerte.Visibility = "Visible"
     } else { $el.Alerte.Visibility = "Collapsed" }
@@ -687,8 +717,27 @@ try {
 Write-Log "BitLocker desactive sur ce profil."
 {% endif %}
 
+{% set apps_winget = win_apps | selectattr('install_type', 'equalto', 'winget') | selectattr('winget_id') | list %}
+{% set custom_apps = win_apps | rejectattr('install_type', 'equalto', 'winget') | selectattr('installer_file') | list %}
+{# Unites de temps attendues : un logiciel winget ~1-2 min, un installeur dedie
+   (Office, WithSecure : telechargement + installation) ~5-15 min. Une etape
+   ordinaire vaut 1 (quelques secondes a une demi-minute). #}
+{% set unites_apps = apps_winget | length * 4 + custom_apps | length * 15 %}
 {% if win_apps %}
-Set-Etape "Logiciels ({{ win_apps | length }})"
+Set-Etape "Logiciels ({{ win_apps | length }})" -Poids {{ [unites_apps, 1] | max }}
+# Avancement DANS l'etape : chaque logiciel, winget ou installeur dedie, fait
+# avancer la barre de sa part (jusqu'au 02/12 seuls les winget la bougeaient).
+$script:appsUnitesTotal = {{ unites_apps }}
+$script:appsNombre = {{ apps_winget | length + custom_apps | length }}
+$script:appsUnitesFaites = 0; $script:appsUnitesEnCours = 0; $script:appsIndex = 0
+function Set-AppEnCours($nom, $unites) {
+    $script:appsUnitesFaites += $script:appsUnitesEnCours
+    $script:appsUnitesEnCours = $unites
+    $script:appsIndex++
+    $f = 0.0
+    if ($script:appsUnitesTotal -gt 0) { $f = [Math]::Min(1.0, $script:appsUnitesFaites / $script:appsUnitesTotal) }
+    Set-Detail "$nom  ($($script:appsIndex)/$($script:appsNombre))" $f
+}
 # ── Applications winget ───────────────────────────────────────────────────────
 # Une seule tentative par application jusqu'au 27/11 : un catalogue pas encore
 # charge, un reseau lent ou un winget pas encore pret faisaient echouer Chrome ou
@@ -846,7 +895,7 @@ if ($apps.Count -gt 0 -and -not $wingetExe) {
     }
     foreach ($appId in $apps) {
         $i++
-        Set-Detail "$(if ($nomsApps[$appId]) { $nomsApps[$appId] } else { $appId })  ($i/$total)" (($i - 1) / $total)
+        Set-AppEnCours $(if ($nomsApps[$appId]) { $nomsApps[$appId] } else { $appId }) 4
         Write-Progress -Activity "Installation des applications" `
             -Status "$appId ($i/$total)" -PercentComplete (($i - 1) / $total * 100)
         # Deja installee lors d'une execution coupee par un redemarrage : on saute.
@@ -875,7 +924,6 @@ Write-Log "Applications installees."
 Write-Log 'ERREUR : {{ (app.name ~ " non installe - " ~ app.raison) | replace("'", "''") }}'
 {% endfor %}
 
-{% set custom_apps = win_apps | rejectattr('install_type', 'equalto', 'winget') | selectattr('installer_file') | list %}
 {% if custom_apps %}
 # ── Applications a installeur dedie (MSI/EXE heberge par OSIRIS) ───────────────
 # Pour les apps a licence/enrolement que winget ne gere pas (ex: WithSecure : le
@@ -886,6 +934,7 @@ $uacPath2 = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
 $uacOrig2 = (Get-ItemProperty -Path $uacPath2 -Name ConsentPromptBehaviorAdmin -EA SilentlyContinue).ConsentPromptBehaviorAdmin
 Set-ItemProperty -Path $uacPath2 -Name ConsentPromptBehaviorAdmin -Value 0 -Type DWord -EA SilentlyContinue
 {% for app in custom_apps %}
+Set-AppEnCours '{{ app.name | replace("'", "''") }}' 15
 # Deja installe (execution coupee par le redemarrage que l'installeur a lui-meme
 # declenche, typiquement) : on ne relance pas l'installeur.
 $dejaLa = $null -ne (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -EA SilentlyContinue | Where-Object { $_.DisplayName -like "*{{ app.detect_name or app.name }}*" })

@@ -17,7 +17,7 @@ APPS = [_app(id=1, name="Google Chrome", winget_id="Google.Chrome"),
 
 
 def _etapes(s):
-    return re.findall(r'^Set-Etape "(.*)"$', s, flags=re.MULTILINE)
+    return re.findall(r'^Set-Etape "(.*?)"', s, flags=re.MULTILINE)
 
 
 def test_les_etapes_sont_dans_l_ordre_et_le_total_lu_dans_le_script():
@@ -55,7 +55,7 @@ def test_chaque_logiciel_est_annonce_avec_son_nom():
     assert "\"Google.Chrome\" = 'Google Chrome'" in s
     assert "\"Notepad++.Notepad++\" = 'Notepad++ l''editeur'" in s   # apostrophe doublée
     boucle = s[s.index("foreach ($appId in $apps) {"):]
-    assert boucle.index("Set-Detail") < boucle.index("Install-WingetApp $appId")
+    assert boucle.index("Set-AppEnCours") < boucle.index("Install-WingetApp $appId")
 
 
 def test_avec_pin_le_poste_redemarre_seul_sur_la_saisie_du_pin():
@@ -112,3 +112,56 @@ def test_une_application_deja_presente_n_est_pas_un_echec():
     # Succès SEULEMENT si l'application est bien là.
     assert "list --id $appId -e" in bloc
     assert bloc.index("if ($LASTEXITCODE -eq 0)") < bloc.index("return $true")
+
+
+# ── Barre au prorata du temps (02/12) ─────────────────────────────────────────
+# Parts égales : la barre bondissait à la moitié en dix secondes puis restait
+# figée pendant les seize minutes des logiciels (PCWS116, 01/12).
+
+WS_APP = _app(id=24, name="WithSecure", install_type="msi", installer_file="ws.msi",
+              install_args="/qn")
+
+
+def _poids(s):
+    """Ce que lit le script lui-même : 1 par étape, sauf `-Poids N`."""
+    lignes = re.findall(r"^Set-Etape .*$", s, flags=re.MULTILINE)
+    return [int(m.group(1)) if (m := re.search(r"-Poids (\d+)\s*$", l)) else 1 for l in lignes]
+
+
+def test_les_logiciels_pesent_selon_leur_nombre_et_leur_type():
+    s = _rendre(APPS + [WS_APP])
+    assert 'Set-Etape "Logiciels (3)" -Poids 23' in s          # 2 winget x 4 + 1 dédié x 15
+    assert "-Pattern '^Set-Etape '" in s and "'-Poids (\\d+)\\s*$'" in s
+    poids = _poids(s)
+    # La part des logiciels domine la barre, au lieu d'un huitième.
+    assert 23 / sum(poids) > 0.7
+
+
+def test_sans_logiciel_aucune_etape_n_a_de_poids_special():
+    assert set(_poids(_rendre([]))) == {1}
+
+
+def test_chaque_logiciel_dedie_fait_avancer_la_barre():
+    """Jusqu'au 02/12, seuls les logiciels winget la faisaient bouger."""
+    s = _rendre(APPS + [WS_APP])
+    bloc = s[s.index("# ── Applications a installeur dedie"):]
+    assert bloc.index("Set-AppEnCours 'WithSecure' 15") < bloc.index("Invoke-WebRequest")
+    assert "$script:appsNombre = 3" in s and "$script:appsUnitesTotal = 23" in s
+
+
+def test_l_ecran_affiche_un_chrono_et_la_part_de_l_etape():
+    s = _rendre(APPS)
+    ecran = s[s.index("$ecranScript = @'"):s.index("\n'@", s.index("$ecranScript = @'"))]
+    assert "$etat.debut + $etat.fraction * $etat.largeur" in ecran
+    assert '"depuis $min min"' in ecran
+    # Repli sur les parts égales si le poids n'a pas pu être lu.
+    assert "elseif ($etat.total)" in ecran
+
+
+def test_la_barre_n_est_jamais_arrondie_a_0_ou_1():
+    """`[Math]::Min(1, x)` choisit la surcharge ENTIÈRE en PowerShell : x était
+    arrondi, la barre restait vide puis devenait pleine d'un coup (écran du 01/12).
+    Vérifié avec pwsh : Min(1, 0.3) = 0, Min(1.0, 0.3) = 0.3."""
+    s = _rendre(APPS + [WS_APP])
+    assert "[Math]::Min(1," not in s
+    assert s.count("[Math]::Min(1.0, ") == 3
