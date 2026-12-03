@@ -59,7 +59,7 @@ def test_un_deploiement_qui_echoue_ne_boucle_pas(agent):
     travail dès qu'il a livré le script, et l'échec du déploiement est déjà
     rapporté à OSIRIS par le script lui-même.
     """
-    lancement = agent.split('chmod +x "$SCRIPT"')[1].split("case ")[0]
+    lancement = agent.split('chmod 700 "$SCRIPT"')[1].split("case ")[0]
 
     assert "exec " not in lancement, \
         "`exec` fait décider le déploiement du Restart= : boucle de redéploiement"
@@ -122,3 +122,11 @@ def test_les_causes_dechec_restent_distinguees(agent):
     le même silence, et le journal accusait l'absence de fiche dans les trois cas."""
     for indice in ("serveur injoignable", "pas de fiche pour cette MAC", "REDIRECTION"):
         assert indice in agent, f"le diagnostic « {indice} » a disparu"
+
+
+def test_le_script_a_secrets_n_est_lisible_que_par_root(agent):
+    """Le premier démarrage (jonction AD, Wi-Fi…) restait lisible par tous dans
+    /run jusqu'au redémarrage (relevé le 30/11)."""
+    telechargement = agent.split('"$OSIRIS_URL/firstboot-linux/$mac"')[0].rsplit("code=$(", 1)[1]
+    assert "umask 077" in telechargement and 'rm -f "$SCRIPT"' in telechargement
+    assert 'chmod 700 "$SCRIPT"' in agent and 'chmod +x "$SCRIPT"' not in agent

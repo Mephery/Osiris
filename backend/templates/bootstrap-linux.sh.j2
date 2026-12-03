@@ -462,13 +462,17 @@ for attempt in $(seq 1 30); do
         # -f, une 404 (fiche absente), une 308 (route non proxifiee) et un serveur
         # injoignable donnaient tous le meme silence, et le journal accusait
         # l'absence de fiche dans les trois cas. Diagnostic fausse pendant 5 min.
-        code=$(curl_osiris -s -o "$SCRIPT" -w '%{http_code}' --max-time 20 \
+        # Le script porte des secrets (jonction AD, Wi-Fi, mot de passe du compte) :
+        # lisible par root seul DES l'ecriture. `umask` dans le sous-shell, et `rm`
+        # avant : curl -o garde les droits d'un fichier deja present (essai precedent).
+        code=$(umask 077; rm -f "$SCRIPT"
+               curl_osiris -s -o "$SCRIPT" -w '%{http_code}' --max-time 20 \
                "$OSIRIS_URL/firstboot-linux/$mac" 2>/dev/null || echo 000)
         if [ "$code" = "200" ] && [ -s "$SCRIPT" ]; then
             # Le script annonce lui-meme le deploiement : il porte le jeton de CE
             # deploiement, alors que celui lu ici peut dater du precedent.
             echo "[$(ts)] Fiche trouvee pour la MAC $mac - execution du premier demarrage."
-            chmod +x "$SCRIPT"
+            chmod 700 "$SCRIPT"
             # PAS `exec`. Avec lui, le script de premier demarrage devient le
             # processus principal de l'unite, et SON code de sortie decide du
             # `Restart=on-failure` : un deploiement qui echoue en cours de route
