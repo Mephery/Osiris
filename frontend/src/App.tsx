@@ -1836,6 +1836,11 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                   Identité permanente du poste. Si tu déploies via un adaptateur USB, mets ici la
                   MAC de la <strong>machine</strong>, pas celle de l'adaptateur.
                 </p>
+                {editingMac && formData.hypervisor_id == null && (
+                  <p className="text-[10px] text-slate-500 leading-relaxed">
+                    PC remplacé par un autre ? Bouton <strong>« Remplacer le matériel… »</strong> sur sa fiche.
+                  </p>
+                )}
               </div>
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">
@@ -1927,6 +1932,31 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                     {driverPacks.map((p) => <option key={p.id} value={p.id}>{p.vendor.toUpperCase()} · {p.model} [{p.os_code}]</option>)}
                   </select>
                   {driverPacks.length === 0 && <p className="text-[10px] text-slate-600">Aucun pack téléchargé — va dans l'onglet Drivers pour en télécharger un.</p>}
+                </div>
+              )}
+              {/* Adressage déclaré d'une VM : la fiche seulement, jamais la VM (cf. AdressageVm).
+                  Envoyé seulement s'il a changé (PATCH des seuls champs modifiés). */}
+              {editingMac && formData.hypervisor_id != null && (
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                    Adressage déclaré de la VM
+                  </label>
+                  <input type="text" placeholder="Adresse/préfixe (ex : 192.0.2.60/24) — vide = DHCP"
+                    value={formData.ip_cidr ?? ''} onChange={e => setFormData({ ...formData, ip_cidr: e.target.value })}
+                    className="osiris-input font-mono text-xs" />
+                  <div className="flex gap-2">
+                    <input type="text" placeholder="Passerelle" value={formData.gateway ?? ''}
+                      onChange={e => setFormData({ ...formData, gateway: e.target.value })}
+                      className="osiris-input font-mono text-xs flex-1 min-w-0" />
+                    <input type="text" placeholder="DNS (séparés par ,)" value={formData.dns_servers ?? ''}
+                      onChange={e => setFormData({ ...formData, dns_servers: e.target.value })}
+                      className="osiris-input font-mono text-xs flex-1 min-w-0" />
+                  </div>
+                  <p className="text-[10px] text-amber-400/90 leading-relaxed">
+                    Met à jour la fiche OSIRIS seulement : la VM n'est pas modifiée, ni maintenant ni au
+                    redéploiement (son adresse ne lui est donnée qu'à la création). Pour changer l'adresse de
+                    la VM, faites-le dans la VM, puis reportez-la ici. Si la VM est supervisée, l'hôte Zabbix suit.
+                  </p>
                 </div>
               )}
               <div className="space-y-1.5 pt-1">
