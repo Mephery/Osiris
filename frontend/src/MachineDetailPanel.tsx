@@ -11,6 +11,7 @@ import { IcoX, IcoTerminal, IcoCamera, IcoDownload } from './icons'
 import { premierDemarrageInacheve } from './filtresMachines'
 import { fermerSiClicDehors } from './clicDehors'
 import { RemplacerMateriel } from './RemplacerMateriel'
+import { ForcerStatut } from './ForcerStatut'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
@@ -50,6 +51,8 @@ interface MachineDetailPanelProps {
   onClose: () => void
   /** La fiche suit désormais une autre MAC (matériel remplacé). */
   onMaterielRemplace: (nouvelleMac: string) => void
+  /** Statut déclaré à la main : relire journal et historique. */
+  onStatutForce: () => void
   vm?: VmProps
 }
 
@@ -60,7 +63,7 @@ const copy = (text: string, label: string) => {
 
 export function MachineDetailPanel({
   machine, token, isAdmin, profileName, deployLog, onDownloadLog, history, bitlocker, onFetchBitlockerKey,
-  lapsPassword, onFetchLapsPassword, onSaveUserName, onSaveUserEmail, onSaveNotes, onClose, onMaterielRemplace, vm,
+  lapsPassword, onFetchLapsPassword, onSaveUserName, onSaveUserEmail, onSaveNotes, onClose, onMaterielRemplace, onStatutForce, vm,
 }: MachineDetailPanelProps) {
   const logRef = useRef<HTMLPreElement | null>(null)
   // Heure d'ouverture de la fiche : le rendu doit rester pur (pas de Date.now() dedans).
@@ -211,6 +214,9 @@ export function MachineDetailPanel({
               <p className="text-[10px] font-mono text-slate-700">Aucune ligne pour le déploiement en cours</p>
             )}
           </div>
+
+          {/* ── Statut déclaré à la main (fiche que plus rien ne met à jour) ── */}
+          <ForcerStatut machine={machine} token={token} onForce={onStatutForce} />
 
           {/* ── Historique ── */}
           <div>

@@ -1688,6 +1688,7 @@ export default function App() {
               openDetail(nouvelle)
               fetchAll(auth.token, selectedOrg)
             }}
+            onStatutForce={() => { openDetail(machine.mac); fetchAll(auth.token, selectedOrg) }}
             vm={machine.proxmox_vm_id ? {
               consoleUrl,
               powerState: vmPowerState[machine.mac] ?? null,

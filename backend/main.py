@@ -4926,21 +4926,13 @@ def report_machine_status(request: Request, mac: str, status: str, background_ta
                 "Cette machine n'est pas en cours de déploiement : son statut ne se "
                 "change plus que depuis OSIRIS."))
         status_changed = (machine.status != status)
+        if operateur is not None and status_changed:
+            # Jusqu'au 03/12, un statut changé par un opérateur ne laissait aucune trace.
+            _log(session, operateur, "set_status", target_mac=clean_mac,
+                 details={"ancien": machine.status, "nouveau": status})
         machine.status = status
         if status == "deployed":
-            machine.deployed_at = datetime.now(timezone.utc)
-            deployed_at = machine.deployed_at.isoformat()
-            # OUBLI DU DONGLE : l'adaptateur USB-Ethernet n'a servi qu'à ce déploiement.
-            # On le libère dès la fin pour qu'il puisse être déclaré sur la machine
-            # suivante sans conflit (l'index unique refuserait un doublon). L'identité
-            # du poste reste intacte : elle tient à `mac` et `hw_serial`.
-            if machine.deploy_mac:
-                _append_log_line(
-                    session, clean_mac, machine.deploy_log_run,
-                    _stamp(f"Adaptateur {machine.deploy_mac} libere : "
-                           f"reutilisable sur une autre machine"),
-                )
-                machine.deploy_mac = None
+            deployed_at = _marquer_deploye(session, machine)
         if status == "pending":
             # Un redeploiement ouvre un NOUVEAU journal au lieu d'effacer le precedent :
             # c'est justement apres une tentative ratee qu'on relance, et c'est cette
@@ -4991,6 +4983,105 @@ def report_machine_status(request: Request, mac: str, status: str, background_ta
     if status == "deployed":
         background_tasks.add_task(_zabbix_register_machine, clean_mac)
     return {"detail": "Statut mis à jour"}
+
+
+def _marquer_deploye(session: Session, machine: Machine) -> str:
+    """Ce que veut dire « déployé », qu'il soit annoncé par la machine ou déclaré
+    à la main : date de fin et adaptateur libéré. Renvoie la date (ISO)."""
+    machine.deployed_at = datetime.now(timezone.utc)
+    # OUBLI DU DONGLE : l'adaptateur USB-Ethernet n'a servi qu'à ce déploiement.
+    # On le libère dès la fin pour qu'il puisse être déclaré sur la machine
+    # suivante sans conflit (l'index unique refuserait un doublon). L'identité
+    # du poste reste intacte : elle tient à `mac` et `hw_serial`.
+    if machine.deploy_mac:
+        _append_log_line(
+            session, machine.mac, machine.deploy_log_run,
+            _stamp(f"Adaptateur {machine.deploy_mac} libere : "
+                   f"reutilisable sur une autre machine"),
+        )
+        machine.deploy_mac = None
+    return machine.deployed_at.isoformat()
+
+
+# Ce qu'un opérateur peut déclarer à la main. « deploying » est exclu : il
+# rouvrirait la fenêtre où les scripts (compte de jonction AD, Wi-Fi…) sont
+# servis sans authentification, pour rien. « pending » = bouton Redéployer.
+STATUTS_FORCABLES = {"failed", "deployed"}
+
+# Raison de « À traiter » côté écran (filtresMachines.ts) pour une fiche déployée
+# sans smoke tests : une fin déclarée à la main n'en aura jamais.
+RAISON_PREMIER_DEMARRAGE = "premier démarrage inachevé"
+
+
+class StatutForce(SQLModel):
+    statut: str
+    motif: str
+
+
+@app.post("/machines/{mac}/forcer-statut")
+def forcer_statut(mac: str, body: StatutForce, background_tasks: BackgroundTasks,
+                  current_user: User = Depends(get_current_user)):
+    """Déclarer à la main qu'un déploiement a échoué ou qu'il est fini.
+
+    Pour les fiches qu'aucune machine ne mettra plus à jour : PC muet resté
+    « en cours », PC bien installé dont la fin n'est jamais arrivée. Le motif
+    est obligatoire : il va dans le journal de déploiement de la fiche (là où
+    le prochain lecteur cherchera) et dans le journal d'audit. « Déployé » a les
+    suites d'une vraie fin (supervision Zabbix, webhook de l'organisation).
+    """
+    clean_mac = validate_mac(mac)
+    statut = body.statut
+    if statut not in STATUTS_FORCABLES:
+        raise HTTPException(status_code=422, detail=(
+            "Seuls « échec » et « déployé » se déclarent à la main "
+            "(« en attente » = bouton Redéployer)."))
+    motif = " ".join(body.motif.split())
+    if len(motif) < 5:
+        raise HTTPException(status_code=422, detail="Motif obligatoire : dites en une phrase pourquoi.")
+    if len(motif) > 500:
+        raise HTTPException(status_code=422, detail="Motif trop long (500 caractères au plus).")
+    deployed_at = None
+    webhook_url = ""
+    with Session(engine) as session:
+        machine = session.exec(select(Machine).where(Machine.mac == clean_mac)).first()
+        if not machine:
+            raise HTTPException(status_code=404, detail="Machine introuvable")
+        ancien = machine.status
+        if ancien == statut:
+            raise HTTPException(status_code=409, detail="La fiche a déjà ce statut.")
+        libelle = "DEPLOYE" if statut == "deployed" else "ECHEC"
+        _append_log_line(session, clean_mac, _current_run(session, clean_mac), _stamp(
+            f"Statut force a {libelle} par {current_user.email} (etait {ancien}) : {motif}"))
+        machine.status = statut
+        if statut == "deployed":
+            deployed_at = _marquer_deploye(session, machine)
+            # Aucun smoke test ne viendra : sans ça, la fiche reviendrait dans
+            # « À traiter » au bout de 3 h pour « premier démarrage inachevé »,
+            # alors qu'un opérateur vient justement de dire que c'est fini.
+            machine.acquitte_raison = RAISON_PREMIER_DEMARRAGE
+            machine.acquitte_note = f"Fin déclarée à la main : {motif}"
+            machine.acquitte_par = current_user.email
+            machine.acquitte_le = _utc_naif()
+        _record_deploy_event(session, machine, statut)
+        _log(session, current_user, "force_status", target_mac=clean_mac,
+             details={"ancien": ancien, "nouveau": statut, "motif": motif})
+        if machine.organization_id:
+            org = session.get(Organization, machine.organization_id)
+            if org:
+                webhook_url = org.webhook_url
+        session.add(machine)
+        session.commit()
+        session.refresh(machine)
+        snapshot = machine
+    background_tasks.add_task(manager.broadcast,
+                              {"mac": clean_mac, "status": statut, "deployed_at": deployed_at})
+    if webhook_url:
+        background_tasks.add_task(_send_webhook, webhook_url, snapshot, statut)
+    if statut == "deployed":
+        # Une VM Windows doit redémarrer sur son disque, plus sur WinPE.
+        background_tasks.add_task(_orienter_boot_vm_windows, clean_mac, False)
+        background_tasks.add_task(_zabbix_register_machine, clean_mac)
+    return {"mac": clean_mac, "status": statut}
 
 
 class RemplacementMateriel(SQLModel):
