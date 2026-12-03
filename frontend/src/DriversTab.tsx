@@ -50,6 +50,27 @@ export function DriversTab({ token }: { token: string }) {
   const toggleVendor = (vendor: string) =>
     setExpandedVendors(prev => { const s = new Set(prev); if (s.has(vendor)) s.delete(vendor); else s.add(vendor); return s })
 
+  // « Réseau seul » : pour un modèle dont le pack complet, injecté hors-ligne,
+  // fige sysprep (HP 840 G9, 29/09). Ne se réglait qu'en base jusqu'au 03/12.
+  const [reglagePack, setReglagePack] = useState<number | null>(null)
+  const handleNetworkOnly = (d: DriverPack, valeur: boolean) => {
+    setReglagePack(d.id)
+    fetch(`${API_URL}/drivers/${d.id}`, {
+      method: 'PATCH',
+      headers: { ...authHeader(token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ network_only: valeur }),
+    })
+      .then(r => lireReponse(r, 'Réglage refusé'))
+      .then(() => {
+        setDrivers(prev => prev.map(p => p.id === d.id ? { ...p, network_only: valeur } : p))
+        toast.success(valeur
+          ? `${d.model} : seuls les pilotes réseau seront injectés au prochain déploiement`
+          : `${d.model} : le pack complet sera injecté au prochain déploiement`)
+      })
+      .catch((e: Error) => toast.error(e.message))
+      .finally(() => setReglagePack(null))
+  }
+
   const handleDownloadPack = (id: number) => {
     setDownloadingPack(id)
     fetch(`${API_URL}/drivers/${id}/download`, { method: 'POST', headers: authHeader(token) })
@@ -104,6 +125,12 @@ export function DriversTab({ token }: { token: string }) {
               {d.hw_ids && (
                 <span className="ml-2 font-mono text-[10px] uppercase text-slate-500" title="Identifiant matériel constructeur">{d.hw_ids}</span>
               )}
+              <label className="mt-1 flex w-fit items-center gap-1.5 font-sans text-[10px] text-slate-500 cursor-pointer"
+                title="Si Windows reste bloqué à la préparation (sysprep) après l'injection de ce pack : n'injecter que les pilotes réseau pendant l'installation. Les autres pilotes arrivent ensuite par Windows Update. Pris en compte au prochain déploiement.">
+                <input type="checkbox" checked={d.network_only} disabled={reglagePack === d.id}
+                  onChange={e => handleNetworkOnly(d, e.target.checked)} />
+                <span className={d.network_only ? 'text-amber-400' : ''}>Pilotes réseau seulement</span>
+              </label>
             </td>
             <td className="px-4 py-2 font-mono text-xs text-slate-500">{d.os_code}</td>
             <td className="px-4 py-2 font-mono text-xs text-slate-600 whitespace-nowrap">{d.size_mb ? `${d.size_mb} MB` : '—'}</td>

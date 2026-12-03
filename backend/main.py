@@ -6502,10 +6502,36 @@ def list_driver_packs(vendor: Optional[str] = None, os_code: Optional[str] = Non
                 "status": p.status, "local_path": p.local_path,
                 "error": p.error, "hw_ids": p.hw_ids,
                 "download_url": p.download_url,
+                "network_only": p.network_only,
                 "catalog_updated": p.catalog_updated.isoformat(),
             }
             for p in packs
         ]
+
+
+class PackReglage(SQLModel):
+    network_only: bool
+
+
+@app.patch("/drivers/{pack_id}")
+def regler_pack(pack_id: int, body: PackReglage, current_user: User = Depends(require_admin)):
+    """« Réseau seul » : n'injecter hors-ligne que les pilotes réseau du pack.
+
+    Pour un modèle dont le pack complet fige sysprep (cf. DriverPack.network_only).
+    Jusqu'au 03/12, ça ne se réglait qu'en base. Pris en compte au prochain
+    déploiement : le script WinPE est rendu à la demande."""
+    with Session(engine) as session:
+        pack = session.get(DriverPack, pack_id)
+        if not pack:
+            raise HTTPException(404, "Pack introuvable")
+        if pack.network_only != body.network_only:
+            _log(session, current_user, "driver_pack_network_only", details={
+                "pack": pack.id, "modele": pack.model, "os": pack.os_code,
+                "avant": pack.network_only, "apres": body.network_only})
+            pack.network_only = body.network_only
+            session.add(pack)
+            session.commit()
+        return {"id": pack_id, "network_only": body.network_only}
 
 
 @app.post("/drivers/sync/dell", status_code=202)

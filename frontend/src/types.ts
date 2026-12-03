@@ -201,6 +201,8 @@ export interface DriverPack {
   error: string;
   hw_ids: string;
   download_url: string;
+  /** Injecter hors-ligne seulement les pilotes réseau (pack complet qui fige sysprep). */
+  network_only: boolean;
   catalog_updated: string;
 }
 
