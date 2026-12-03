@@ -6,7 +6,8 @@ import { toast } from 'sonner'
 import type { Machine, DeploymentEvent, SnapshotEntry } from './types'
 import { authHeader } from './types'
 import { lireReponse } from './api'
-import { commandeSsh, provenanceAdresse, type AdresseMachine } from './adresseMachine'
+import { commandeSsh, ecartAvecLaFiche, provenanceAdresse, type AdresseMachine } from './adresseMachine'
+import { AdressageVm } from './AdressageVm'
 import { IcoX, IcoTerminal, IcoCamera, IcoDownload } from './icons'
 import { premierDemarrageInacheve } from './filtresMachines'
 import { fermerSiClicDehors } from './clicDehors'
@@ -53,6 +54,8 @@ interface MachineDetailPanelProps {
   onMaterielRemplace: (nouvelleMac: string) => void
   /** Statut déclaré à la main : relire journal et historique. */
   onStatutForce: () => void
+  /** Adressage déclaré corrigé : relire la liste. */
+  onAdressageModifie: () => void
   vm?: VmProps
 }
 
@@ -63,7 +66,7 @@ const copy = (text: string, label: string) => {
 
 export function MachineDetailPanel({
   machine, token, isAdmin, profileName, deployLog, onDownloadLog, history, bitlocker, onFetchBitlockerKey,
-  lapsPassword, onFetchLapsPassword, onSaveUserName, onSaveUserEmail, onSaveNotes, onClose, onMaterielRemplace, onStatutForce, vm,
+  lapsPassword, onFetchLapsPassword, onSaveUserName, onSaveUserEmail, onSaveNotes, onClose, onMaterielRemplace, onStatutForce, onAdressageModifie, vm,
 }: MachineDetailPanelProps) {
   const logRef = useRef<HTMLPreElement | null>(null)
   // Heure d'ouverture de la fiche : le rendu doit rester pur (pas de Date.now() dedans).
@@ -91,7 +94,7 @@ export function MachineDetailPanel({
       .then((a: AdresseMachine | null) => { if (!annule) setAdresse(a) })
       .catch(() => {})
     return () => { annule = true }
-  }, [machine.mac, machine.status, token])
+  }, [machine.mac, machine.status, machine.ip_cidr, token])
 
   return (
     <div className="osiris-sheet-overlay" {...fermerSiClicDehors(onClose)}>
@@ -142,6 +145,10 @@ export function MachineDetailPanel({
                       title="Copier la commande de connexion">
                       <IcoTerminal cls="w-3 h-3" /> {ssh}
                     </button>
+                  )}
+                  {machine.hypervisor_id != null && (
+                    <AdressageVm machine={machine} token={token} ecart={ecartAvecLaFiche(adresse)}
+                      onModifie={onAdressageModifie} />
                   )}
                 </div>
               )

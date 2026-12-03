@@ -5,7 +5,7 @@ Premier démarrage Linux : nom d'hôte, supervision Zabbix, crochet de
 post-installation applicatif, et mécanisme d'amorçage générique.
 """
 import pytest
-from sqlmodel import Session as _BaseSession
+from sqlmodel import Session as _BaseSession, select
 
 from models import engine, Machine, Profile, Organization, Application, Hypervisor
 
@@ -378,6 +378,13 @@ def test_metadata_vsphere_sans_adresse_reste_en_dhcp():
 
 
 def test_adressage_conserve_sur_la_fiche(client, admin_headers, linux_setup):
+    # Adressage déclaré = VM seulement (un PC reçoit le sien du réseau).
+    with Session(engine) as s:
+        hv = Hypervisor(name="hv-adr", url="https://pve.test:8006")
+        s.add(hv); s.commit(); s.refresh(hv)
+        m = s.exec(select(Machine).where(Machine.mac == "0a0b0c0d0e0f")).one()
+        m.hypervisor_id = hv.id
+        s.add(m); s.commit()
     res = client.patch("/machines/0a0b0c0d0e0f", headers=admin_headers, json={
         "ip_cidr": "203.0.113.60/24", "gateway": "203.0.113.1",
         "dns_servers": "203.0.113.10",

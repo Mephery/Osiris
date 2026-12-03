@@ -10,6 +10,8 @@ export interface AdresseMachine {
   le: string | null
   /** Compte du profil à proposer dans `ssh compte@ip` (Linux seulement). */
   compte: string
+  /** L'adresse déclarée sur la fiche (sans préfixe), '' si aucune. */
+  declaree?: string
 }
 
 /** Ce qu'on peut affirmer de l'adresse, en une ligne : d'où on la tient et
@@ -35,4 +37,19 @@ export function provenanceAdresse(a: AdresseMachine): { texte: string; sure: boo
 /** La commande SSH à copier, ou '' quand il n'y a rien à proposer. */
 export function commandeSsh(a: AdresseMachine): string {
   return a.ip && a.compte ? `ssh ${a.compte}@${a.ip}` : ''
+}
+
+/** L'adresse vue EN DIRECT quand elle contredit celle de la fiche (VM
+ *  renumérotée à la main), sinon null : c'est le moment de corriger la fiche. */
+export function ecartAvecLaFiche(a: AdresseMachine): string | null {
+  if (a.source !== 'constatee' || !a.declaree || a.ips.includes(a.declaree)) return null
+  return a.ip || null
+}
+
+/** L'adresse constatée, avec le préfixe réseau de l'ancienne déclaration
+ *  (l'hyperviseur ne donne que l'adresse nue). Sans ancien préfixe : adresse
+ *  nue, le formulaire demandera de le compléter. */
+export function avecPrefixe(ip: string, ancienCidr: string): string {
+  const prefixe = ancienCidr.split('/')[1]
+  return prefixe ? `${ip}/${prefixe}` : ip
 }

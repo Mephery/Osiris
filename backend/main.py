@@ -4099,8 +4099,74 @@ def annuler_acquittement(mac: str, current_user: User = Depends(get_current_user
 _MACHINE_NULLABLE_FIELDS = {"organization_id", "profile_id", "driver_pack_id", "deploy_mac"}
 
 
+CHAMPS_ADRESSAGE = {"ip_cidr", "gateway", "dns_servers"}
+
+
+def _ip_sans_prefixe(cidr: Optional[str]) -> str:
+    return (cidr or "").split("/")[0].strip()
+
+
+def _controler_adressage_fiche(session: Session, machine: Machine, changes: dict) -> None:
+    """L'adressage DÉCLARÉ d'une VM, corrigé après coup (VM renumérotée à la main).
+
+    Il ne change rien dans la VM, ni maintenant ni au redéploiement : il n'y
+    entre qu'à la création (cloud-init, guestinfo). Il sert ensuite à la fiche,
+    à l'hôte Zabbix et à la liste des adresses occupées du formulaire de
+    création ; il doit donc être aussi juste qu'à la création. Normalise
+    `changes` en place.
+    """
+    import types
+    if machine.hypervisor_id is None:
+        raise HTTPException(status_code=422, detail=(
+            "L'adressage déclaré ne concerne que les VM : un PC reçoit son adresse "
+            "du réseau, et sa fiche affiche celle qu'il a remontée."))
+    for c in CHAMPS_ADRESSAGE & changes.keys():
+        changes[c] = (changes[c] or "").strip()
+    if "dns_servers" in changes:
+        changes["dns_servers"] = ",".join(
+            d.strip() for d in changes["dns_servers"].replace(" ", ",").split(",") if d.strip())
+    final = types.SimpleNamespace(**{c: changes.get(c, getattr(machine, c) or "")
+                                     for c in CHAMPS_ADRESSAGE})
+    _valider_adressage(final)
+    ip = _ip_sans_prefixe(final.ip_cidr)
+    if ip:
+        autres = session.exec(select(Machine).where(
+            Machine.id != machine.id, Machine.ip_cidr != "")).all()
+        prise = next((m for m in autres if _ip_sans_prefixe(m.ip_cidr) == ip), None)
+        if prise:
+            raise HTTPException(status_code=409, detail=(
+                f"L'adresse {ip} est déjà déclarée sur la fiche {prise.hostname}. "
+                f"Corriger d'abord cette fiche-là."))
+
+
+def _zabbix_reporter_ip(mac: str) -> None:
+    """Tâche de fond : l'adresse corrigée sur la fiche va sur l'hôte Zabbix. Le
+    résultat est écrit au journal de la fiche : sans ça, un refus de Zabbix
+    passerait inaperçu."""
+    with Session(engine) as session:
+        machine = session.exec(select(Machine).where(Machine.mac == mac)).first()
+        if not machine:
+            return
+        hostname, ip = machine.hostname, _ip_sans_prefixe(machine.ip_cidr)
+    resultat = zabbix.mettre_a_jour_ip(hostname, ip)
+    messages = {
+        "updated": f"Zabbix : adresse de l'hote mise a jour ({ip or 'aucune'})",
+        "skip:hote-absent": "Zabbix : aucun hote a ce nom, adresse non reportee",
+        "skip:hote-hors-osiris": "Zabbix : hote hors du groupe d'OSIRIS, adresse a corriger a la main",
+        "skip:sans-interface-agent": "Zabbix : hote sans interface agent, adresse non reportee",
+    }
+    texte = messages.get(resultat) or (
+        f"Zabbix : adresse NON mise a jour ({resultat[6:][:150]})" if resultat.startswith("error:") else "")
+    if not texte:
+        return
+    with Session(engine) as session:
+        _append_log_line(session, mac, _current_run(session, mac), _stamp(texte))
+        session.commit()
+
+
 @app.patch("/machines/{mac}")
-def update_machine(mac: str, patch: MachinePatch, current_user: User = Depends(get_current_user)):
+def update_machine(mac: str, patch: MachinePatch, background_tasks: BackgroundTasks,
+                   current_user: User = Depends(get_current_user)):
     clean_mac = validate_mac(mac)
     with Session(engine) as session:
         machine = session.exec(select(Machine).where(Machine.mac == clean_mac)).first()
@@ -4153,6 +4219,12 @@ def update_machine(mac: str, patch: MachinePatch, current_user: User = Depends(g
                     )
             machine.deploy_mac = new_deploy_mac
             audit_extra["deploy_mac"] = new_deploy_mac
+        ip_changee = False
+        if CHAMPS_ADRESSAGE & changes.keys():
+            ancienne_ip = _ip_sans_prefixe(machine.ip_cidr)
+            _controler_adressage_fiche(session, machine, changes)
+            audit_extra["adressage_avant"] = {c: getattr(machine, c) or "" for c in CHAMPS_ADRESSAGE}
+            ip_changee = _ip_sans_prefixe(changes.get("ip_cidr", machine.ip_cidr)) != ancienne_ip
         for field, value in changes.items():
             setattr(machine, field, value)
         # Seuls ces champs changent la licence à poser : modifier le nom ou l'OU
@@ -4165,6 +4237,8 @@ def update_machine(mac: str, patch: MachinePatch, current_user: User = Depends(g
              details={**changes, **audit_extra})
         session.commit()
         session.refresh(machine)
+        if ip_changee and machine.status == "deployed" and machine.supervised:
+            background_tasks.add_task(_zabbix_reporter_ip, clean_mac)
         return {
             "id": machine.id, "mac": machine.mac, "client": machine.client,
             "os": machine.os, "hostname": machine.hostname, "ou": machine.ou,
@@ -4318,15 +4392,16 @@ async def adresse_machine(mac: str, _: User = Depends(get_current_user)):
             live = []
         if live:
             return {"ip": declaree if declaree in live else live[0], "ips": live,
-                    "source": "constatee", "le": None, "compte": compte}
+                    "source": "constatee", "le": None, "compte": compte, "declaree": declaree}
     if machine.ip_constatee:
         at = machine.ip_constatee_at
         return {"ip": machine.ip_constatee, "ips": [machine.ip_constatee], "source": "remontee",
                 "le": (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).isoformat() if at else None,
-                "compte": compte}
+                "compte": compte, "declaree": declaree}
     if declaree:
-        return {"ip": declaree, "ips": [declaree], "source": "declaree", "le": None, "compte": compte}
-    return {"ip": "", "ips": [], "source": "", "le": None, "compte": compte}
+        return {"ip": declaree, "ips": [declaree], "source": "declaree", "le": None, "compte": compte,
+                "declaree": declaree}
+    return {"ip": "", "ips": [], "source": "", "le": None, "compte": compte, "declaree": ""}
 
 
 class SnapshotCreateBody(SQLModel):

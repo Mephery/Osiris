@@ -287,6 +287,38 @@ def _hote_detaille(hostname: str) -> Optional[dict]:
     raise RuntimeError("Zabbix host.get : groupes de l'hôte illisibles")
 
 
+def mettre_a_jour_ip(hostname: str, ip: str) -> str:
+    """L'adresse de la fiche a changé : la reporter sur l'interface agent de
+    l'hôte. `register_deployed_host` ne touche pas aux interfaces d'un hôte
+    existant, l'ancienne adresse y restait donc pour toujours.
+
+    Seulement sur un hôte du groupe d'OSIRIS (même règle que la suppression :
+    un hôte créé à la main n'est pas à nous). Renvoie « updated » / « skip:… »
+    / « error:… », ne lève pas.
+    """
+    if not zabbix_configure():
+        return "skip:non-configure"
+    try:
+        h = _hote_detaille(hostname)
+        if not h:
+            return "skip:hote-absent"
+        if not _dans_groupe_osiris(h["groupes"]):
+            return "skip:hote-hors-osiris"
+        interfaces = _call("hostinterface.get", {
+            "output": ["interfaceid", "ip"], "hostids": [h["hostid"]],
+            "filter": {"type": 1, "main": 1}})
+        if not interfaces:
+            return "skip:sans-interface-agent"
+        if interfaces[0].get("ip") == ip:
+            return "skip:deja-a-jour"
+        _call("hostinterface.update", {"interfaceid": interfaces[0]["interfaceid"],
+                                        "ip": ip, "useip": 1 if ip else 0})
+        return "updated"
+    except Exception as exc:      # noqa: BLE001 — même règle que l'enregistrement
+        _log.warning("Zabbix : adresse de %r non mise à jour : %s", hostname, exc)
+        return f"error:{exc}"
+
+
 def etat_hote(hostname: str) -> dict:
     """Ce que la fenêtre de suppression doit montrer. Ne lève pas : un Zabbix
     injoignable ne doit pas empêcher d'ouvrir la fenêtre."""
