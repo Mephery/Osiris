@@ -9,6 +9,29 @@ l'interface, à côté de l'état de connexion, et dans `/health`.
 
 ---
 
+## 2026.12.3 — 4 décembre 2026
+
+### Pour l'administrateur du serveur
+
+- **Mettre OSIRIS à jour en une commande**, avec retour arrière automatique :
+  `sudo /opt/osiris/deploy/manager/installer-manager.sh mettre-a-jour`.
+  La commande montre ce qui change, sauvegarde la base, passe à la nouvelle
+  version et la contrôle ; si le contrôle échoue, OSIRIS revient tout seul à la
+  version d'avant, base comprise.
+- **Revenir à la version d'avant** : `… installer-manager.sh revenir`. Attention :
+  tout ce qui a été fait dans OSIRIS depuis la mise à jour est alors perdu (la
+  commande le rappelle avant de demander confirmation).
+- Une nouvelle installation se place d'elle-même sur la dernière version publiée.
+
+Le détail est dans `deploy/manager/README.md`, section « Mettre à jour ».
+
+### Après la mise à jour
+
+Rien à faire. Pour un serveur installé avant cette version, la première mise à
+jour se lance avec le script de cette version (voir le README).
+
+---
+
 ## 2026.12.2 — 4 décembre 2026
 
 ### Correction
