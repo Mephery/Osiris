@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
 import { etatLigne } from './etatLigne'
-import MenuBouton from './MenuBouton'
+import MenuBouton, { MenuFlottant, type ActionMenu } from './MenuBouton'
 import ConfirmationRedeploiement from './ConfirmationRedeploiement'
 import { NOUVELLE, aDesModifications, ranger, reprendre, type Brouillons } from './brouillon'
 import { copiable, copierFiche } from './copieFiche'
@@ -17,7 +17,7 @@ import type {
 import { IMAGE_STATUS, EMPTY_FORM, authHeader } from './types'
 import { lireReponse } from './api'
 import {
-  IcoOsiris, IcoSearch, IcoPencil, IcoChevDown, IcoChevUp, IcoX, IcoGear,
+  IcoOsiris, IcoSearch, IcoPencil, IcoCopy, IcoChevDown, IcoChevUp, IcoX, IcoGear,
   IcoSun, IcoMoon,
 } from './icons'
 import { applyTheme, preferredTheme, type Theme } from './theme'
@@ -89,6 +89,8 @@ export default function App() {
   const [copieDe, setCopieDe]           = useState<string | null>(null)
   // Filtres secondaires de la liste (OS, type, profil, date) dépliés.
   const [plusDeFiltres, setPlusDeFiltres] = useState(false)
+  // Menu du clic droit sur une ligne de la liste.
+  const [menuLigne, setMenuLigne] = useState<{ x: number; y: number; machine: Machine } | null>(null)
   const [submitError, setSubmitError]   = useState<string | null>(null)
   const [driverPacks, setDriverPacks]   = useState<DriverPack[]>([])
 
@@ -692,6 +694,18 @@ export default function App() {
     setBrouillons(prev => ranger(prev, editingMac ?? NOUVELLE, formData, formSnapshot))
     setIsModalOpen(false); setEditingMac(null)
   }
+  // Actions d'une ligne de la liste : menu « ⋯ » et clic droit (mêmes entrées).
+  const actionsLigne = (machine: Machine): ActionMenu[] => [
+    { libelle: 'Ouvrir la fiche', onClick: () => openDetail(machine.mac) },
+    { libelle: 'Modifier la fiche…', onClick: () => openEdit(machine) },
+    ...(copiable(machine) ? [{ libelle: 'Copier la fiche (nouveau PC)…', onClick: () => openCopie(machine) }] : []),
+    ...(machine.acquittement && etatLigne(machine, maintenant).acquitte
+      ? [{ libelle: 'Remettre dans « À traiter »', onClick: () => annulerAcquittement(machine.mac) }] : []),
+    ...((machine.status === 'deployed' || machine.status === 'failed')
+      ? [{ libelle: 'Redéployer…', danger: true, desactive: redeployingMac === machine.mac, onClick: () => handleRedeploy(machine) }] : []),
+    ...(auth.role === 'admin' ? [{ libelle: 'Supprimer…', danger: true, onClick: () => ouvrirSuppression(machine.mac) }] : []),
+  ]
+
   const fermerApresEnregistrement = () => {
     setBrouillons(prev => ranger(prev, editingMac ?? NOUVELLE, formSnapshot, formSnapshot))
     setIsModalOpen(false); setEditingMac(null)
@@ -1597,6 +1611,7 @@ export default function App() {
                   {/* Ligne entière cliquable pour ouvrir la fiche (tour UX M5) ; les
                       cases et boutons arrêtent le clic pour ne pas l'ouvrir en plus. */}
                   <tr onClick={() => openDetail(machine.mac)}
+                    onContextMenu={e => { e.preventDefault(); setMenuLigne({ x: e.clientX, y: e.clientY, machine }) }}
                     className={`osiris-row osiris-row--cliquable osiris-row-in transition-colors ${selectedMacs.has(machine.mac) ? 'bg-blue-950/20' : ''}`} style={{ animationDelay: `${Math.min(i, 18) * 40}ms` }}>
                     <td className="px-4 py-2 w-8" onClick={e => e.stopPropagation()}>
                       <input type="checkbox" checked={selectedMacs.has(machine.mac)} onChange={() => toggleSelect(machine.mac)} className="accent-blue-500 cursor-pointer" aria-label={`Sélectionner ${machine.hostname}`} />
@@ -1665,20 +1680,15 @@ export default function App() {
                           actions avait l'air de la plus anodine. */}
                       <div className="flex items-center gap-1">
                         <button onClick={() => openEdit(machine)} className="osiris-action-btn" title="Modifier la fiche" aria-label={`Modifier ${machine.hostname}`}><IcoPencil /></button>
+                        {copiable(machine) && (
+                          <button onClick={() => openCopie(machine)} className="osiris-action-btn" title="Copier la fiche (même modèle, nouveau PC)" aria-label={`Copier la fiche de ${machine.hostname}`}><IcoCopy /></button>
+                        )}
                         <MenuBouton
                           etiquette={redeployingMac === machine.mac ? '…' : '⋯'}
-                          titre="Autres actions"
+                          titre="Autres actions (aussi au clic droit sur la ligne)"
                           nom={`Autres actions pour ${machine.hostname}`}
                           classeBouton="osiris-action-btn text-base leading-none px-2"
-                          actions={[
-                            { libelle: 'Ouvrir la fiche', onClick: () => openDetail(machine.mac) },
-                            ...(copiable(machine) ? [{ libelle: 'Copier la fiche (nouveau PC)…', onClick: () => openCopie(machine) }] : []),
-                            ...(machine.acquittement && etatLigne(machine, maintenant).acquitte
-                              ? [{ libelle: 'Remettre dans « À traiter »', onClick: () => annulerAcquittement(machine.mac) }] : []),
-                            ...((machine.status === 'deployed' || machine.status === 'failed')
-                              ? [{ libelle: 'Redéployer…', danger: true, desactive: redeployingMac === machine.mac, onClick: () => handleRedeploy(machine) }] : []),
-                            ...(auth.role === 'admin' ? [{ libelle: 'Supprimer…', danger: true, onClick: () => ouvrirSuppression(machine.mac) }] : []),
-                          ]}
+                          actions={actionsLigne(machine)}
                         />
                       </div>
                     </td>
@@ -2034,6 +2044,11 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
             </form>
           </div>
         </div>
+      )}
+
+      {menuLigne && (
+        <MenuFlottant x={menuLigne.x} y={menuLigne.y} actions={actionsLigne(menuLigne.machine)}
+          onFermer={() => setMenuLigne(null)} />
       )}
 
       {/* ── Modale : confirmation redéploiement ───────────────────────────── */}

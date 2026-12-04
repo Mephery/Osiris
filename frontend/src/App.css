@@ -167,25 +167,32 @@ body {
   .osiris-row:last-child { border-bottom: none; }
   .osiris-row--cliquable { cursor: pointer; }
 
-  /* ─── Pastille d'état d'une ligne (etatLigne.ts, tour UX M2) ───────────── */
+  /* ─── État d'une ligne (etatLigne.ts, tour UX M2) ───────────────────────
+     Ni fond ni pilule (jugée « très IA », 04/12) : un carré de couleur devant
+     le mot. Le texte ne se colore que quand il faut agir (à vérifier, échec). */
   .osiris-pastille {
-    display: inline-flex; align-items: center; gap: 6px;
-    font-size: 0.8125rem; font-weight: 700; line-height: 1.2;
-    padding: 2px 10px; border-radius: 999px; white-space: nowrap;
+    --marque: var(--text-dim);
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 0.8125rem; font-weight: 600; line-height: 1.2; white-space: nowrap;
+    color: var(--text-bright);
   }
-  .osiris-pastille--ok        { color: rgb(74, 222, 128);  background: rgba(34, 197, 94, 0.12); }
-  .osiris-pastille--attention { color: rgb(17, 24, 39);    background: rgb(251, 191, 36); }
-  .osiris-pastille--echec     { color: rgb(254, 202, 202); background: rgba(220, 38, 38, 0.55); }
-  .osiris-pastille--encours   { color: rgb(147, 197, 253); background: rgba(59, 130, 246, 0.16); }
-  .osiris-pastille--attente   { color: var(--text-muted);  background: rgba(148, 163, 184, 0.12); }
-  :root[data-theme="light"] .osiris-pastille--ok      { color: rgb(21, 128, 61); background: rgba(34, 197, 94, 0.14); }
-  :root[data-theme="light"] .osiris-pastille--echec   { color: #fff; background: var(--danger); }
-  :root[data-theme="light"] .osiris-pastille--encours { color: rgb(29, 78, 216); background: rgba(59, 130, 246, 0.12); }
+  .osiris-pastille::before {
+    content: ''; flex: none; width: 8px; height: 8px; border-radius: 2px;
+    background: var(--marque);
+  }
+  .osiris-pastille--ok        { --marque: rgb(34, 197, 94); }
+  .osiris-pastille--encours   { --marque: rgb(59, 130, 246); color: rgb(147, 197, 253); }
+  .osiris-pastille--attente   { --marque: rgb(100, 116, 139); color: var(--text-muted); }
+  .osiris-pastille--attention { --marque: rgb(245, 158, 11); color: rgb(251, 191, 36); font-weight: 700; }
+  .osiris-pastille--echec     { --marque: rgb(239, 68, 68);  color: rgb(248, 113, 113); font-weight: 700; }
+  :root[data-theme="light"] .osiris-pastille--encours   { color: rgb(29, 78, 216); }
+  :root[data-theme="light"] .osiris-pastille--attention { color: rgb(180, 83, 9); }
+  :root[data-theme="light"] .osiris-pastille--echec     { color: var(--danger); }
 
   /* ─── Puces de comptage qui filtrent la liste (tour UX M7) ─────────────── */
   .osiris-puce {
     display: inline-flex; align-items: baseline; gap: 6px;
-    padding: 5px 12px; border-radius: 999px; cursor: pointer;
+    padding: 5px 12px; border-radius: 4px; cursor: pointer;   /* comme les boutons, pas en pilule */
     font-size: 0.8125rem; font-weight: 600; white-space: nowrap;
     color: var(--text-muted); background: transparent;
     border: 1px solid var(--border-input);
@@ -357,9 +364,8 @@ body {
 
   /* Menu d'actions nommées (MenuBouton.tsx) */
   .osiris-menu {
-    position: absolute;
-    top: calc(100% + 4px);
-    z-index: 40;
+    position: fixed;   /* rendu à la racine (portail), placé par MenuFlottant */
+    z-index: 60;
     min-width: 12rem;
     padding: 4px;
     background: var(--bg-modal);
