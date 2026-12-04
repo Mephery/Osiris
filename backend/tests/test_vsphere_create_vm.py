@@ -8,7 +8,7 @@ partagé par les deux hyperviseurs, et mis à jour le côté Proxmox — mais pa
 plus sur `VmCreateBody` : au premier appel réel, Pydantic levait une simple
 `AttributeError` avant même d'atteindre la validation métier, et FastAPI la
 renvoyait en 500 nu, sans détail. Repéré le 19/08 en tentant un vrai déploiement
-sur le vCenter Namek.
+sur le vCenter Site-A.
 
 Rien ne l'avait attrapé : les seuls tests touchant `vsphere.py` appelaient
 `_metadata()` avec un bouchon `Body` maison, jamais le vrai `VmCreateBody` que
@@ -24,8 +24,8 @@ from vsphere import VSphereProvider
 
 
 def _body(**overrides) -> VmCreateBody:
-    base = dict(hostname="nk-test", client="Namek", os="ubuntu",
-                node="Clus01", storage="ds1", bridge="HC-DEV",
+    base = dict(hostname="sa-test", client="Site-A", os="ubuntu",
+                node="Clus01", storage="ds1", bridge="ACME-DEV",
                 boot_mode="cloudinit", template_id=None)
     base.update(overrides)
     return VmCreateBody(**base)

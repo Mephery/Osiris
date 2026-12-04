@@ -319,7 +319,7 @@ def _nic_backing(network):
 
     Un port group distribué ne se branche pas comme un port group standard :
     il faut passer par une connexion de port référençant le switch distribué.
-    Namek utilise les deux, d'où le test.
+    Site-A utilise les deux, d'où le test.
     """
     if isinstance(network, vim.dvs.DistributedVirtualPortgroup):
         return vim.vm.device.VirtualEthernetCard.DistributedVirtualPortBackingInfo(

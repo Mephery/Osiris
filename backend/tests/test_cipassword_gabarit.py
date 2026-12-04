@@ -3,7 +3,7 @@
 """Un clone Proxmox n'hérite jamais du mot de passe cloud-init de son gabarit.
 
 Le lecteur cloud-init est recopié par le clone, `cipassword` compris. Le 9003
-(Nova, FIT) portait celui de sa construction : cloud-init l'aurait posé sur le
+(Site-B, Site-C) portait celui de sa construction : cloud-init l'aurait posé sur le
 compte du profil, le même sur toutes les VM du gabarit (vu le 07/10).
 """
 import main
@@ -42,7 +42,7 @@ def test_clone_cloudinit_retire_le_mot_de_passe_du_gabarit(client, admin_headers
 def test_clone_nu_retire_le_mot_de_passe_mais_garde_le_lecteur_cloudinit(client, admin_headers, monkeypatch):
     """Sans son lecteur, cloud-init se désactive, et le réseau de l'image — lié
     à la MAC de la VM de construction — ne s'applique plus : carte éteinte,
-    aucune demande DHCP (FIT, 07/10)."""
+    aucune demande DHCP (Site-C, 07/10)."""
     hv = _make_hypervisor()
     cap: dict = {}
     _patch(monkeypatch, cap)

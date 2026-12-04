@@ -150,19 +150,19 @@ def test_compte_local_cree_sil_manque(client, linux_setup):
     """
     with Session(engine) as session:
         profile = session.get(Profile, linux_setup["profile"].id)
-        profile.default_user = "humans"
+        profile.default_user = "acme"
         session.add(profile)
         session.commit()
     script = _firstboot(client)
-    assert "useradd -m -s /bin/bash 'humans'" in script
-    assert "id -u 'humans'" in script       # créé seulement s'il manque
+    assert "useradd -m -s /bin/bash 'acme'" in script
+    assert "id -u 'acme'" in script       # créé seulement s'il manque
     assert "/etc/sudoers.d/osiris-default-user" in script
 
 
 def _profil_poste_avec_cle(linux_setup, *, sur_hyperviseur: bool):
     with Session(engine) as session:
         profile = session.get(Profile, linux_setup["profile"].id)
-        profile.default_user = "humans"
+        profile.default_user = "acme"
         profile.ssh_authorized_keys = "ssh-ed25519 AAAAC3Nz coline@osiris"
         profile.machine_type = "workstation"
         session.add(profile)
@@ -323,7 +323,7 @@ def test_url_de_rappel_propre_a_lhyperviseur(client, linux_setup):
     """
     from models import Hypervisor
     with Session(engine) as session:
-        hv = Hypervisor(name="Nova", url="https://198.51.100.10:8006",
+        hv = Hypervisor(name="Site-B", url="https://198.51.100.10:8006",
                         callback_url="http://198.51.100.250:8000/")
         session.add(hv)
         session.commit()

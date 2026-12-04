@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { avecPrefixe, commandeSsh, ecartAvecLaFiche, provenanceAdresse, type AdresseMachine } from './adresseMachine'
 
-const base: AdresseMachine = { ip: '192.0.2.10', ips: ['192.0.2.10'], source: 'constatee', le: null, compte: 'humans' }
+const base: AdresseMachine = { ip: '192.0.2.10', ips: ['192.0.2.10'], source: 'constatee', le: null, compte: 'acme' }
 
 describe('adresse de la machine', () => {
   it('seule une adresse lue en direct est présentée comme sûre', () => {
@@ -17,7 +17,7 @@ describe('adresse de la machine', () => {
   })
 
   it('la commande SSH vise le compte du profil', () => {
-    expect(commandeSsh(base)).toBe('ssh humans@192.0.2.10')
+    expect(commandeSsh(base)).toBe('ssh acme@192.0.2.10')
     expect(commandeSsh({ ...base, compte: '' })).toBe('')
     expect(commandeSsh({ ...base, ip: '' })).toBe('')
   })

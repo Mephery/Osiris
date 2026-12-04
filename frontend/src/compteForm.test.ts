@@ -28,7 +28,7 @@ describe('erreurCompte', () => {
 
   it.each([
     [{ nom: 'root' }, '', /compte du système/],
-    [{ nom: 'humans' }, 'humans', /administration du profil/],
+    [{ nom: 'acme' }, 'acme', /administration du profil/],
     [{ cle_ssh: '' }, '', /obligatoire/],
     [{ cle_ssh: 'AAAA jdupont' }, '', /son type/],
     [{ cle_ssh: CLE.slice(0, 60) }, '', /tronquée/],

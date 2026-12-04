@@ -19,7 +19,7 @@ from models import DomainConfig, Profile, engine
 
 
 def _profil(**kw) -> Profile:
-    champs = dict(name="P", os="debian", machine_type="server", default_user="humans",
+    champs = dict(name="P", os="debian", machine_type="server", default_user="acme",
                   join_domain=False, ssh_authorized_keys="", set_root_password=False)
     champs.update(kw)
     with Session(engine) as s:
@@ -50,7 +50,7 @@ def test_une_cle_suffit_a_lever_l_alerte(clean_db):
     r = _resume(_profil(ssh_authorized_keys="ssh-ed25519 AAAAx a@b\n# commentaire\n\nssh-rsa AAAAy c@d"))
     assert r["alerte"] == ""
     # les commentaires et lignes vides ne sont pas des clés
-    assert _texte(r, "SSH") == "par clé pour humans (2 clés)"
+    assert _texte(r, "SSH") == "par clé pour acme (2 clés)"
 
 
 def test_le_mot_de_passe_root_de_secours_suffit(clean_db):

@@ -32,7 +32,7 @@ _APPS = [_app(1, "VLC", "vlc", "apt"), _app(2, "Spotify", "spotify", "snap"),
 
 def _poste(apps=_APPS, **profil) -> str:
     ctx = {"os": "ubuntu", "default_user": "osiris", "machine_type": "workstation",
-           "join_domain": True, "domain": "humans.local", "domain_join_user": "j",
+           "join_domain": True, "domain": "acme.local", "domain_join_user": "j",
            "domain_join_password": "p", "app_ids": "", "tv_suffix": "",
            "vm_data_disk_gb": 0, "set_root_password": True, **profil}
     return main._firstboot_linux_content(
@@ -51,7 +51,7 @@ def test_les_etapes_d_un_poste_sont_numerotees_dans_l_ordre():
     etapes = _etapes(s)
     assert etapes == [
         "Preparation (nom, reseau, inventaire)",
-        "Jonction au domaine humans.local",
+        "Jonction au domaine acme.local",
         "Comptes et administrateur local",
         "Logiciels (2)",            # nvm s'installe à la connexion : hors compte
         "Securite (mises a jour, antivirus, pare-feu)",

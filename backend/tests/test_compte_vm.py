@@ -51,7 +51,7 @@ def test_une_cle_collee_sur_plusieurs_lignes_est_recollee():
     (dict(nom="JDupont"), "", "minuscule"),
     (dict(nom="root"), "", "compte du système"),
     (dict(nom="systemd-network"), "", "compte du système"),
-    (dict(nom="humans"), "humans", "compte d'administration du profil"),
+    (dict(nom="acme"), "acme", "compte d'administration du profil"),
     (dict(cle_ssh=""), "", "obligatoire"),
     (dict(cle_ssh="AAAAC3NzaC1lZDI1NTE5 jdupont"), "", "commencer par son type"),
     (dict(cle_ssh=cle()[:40]), "", "tronquée"),

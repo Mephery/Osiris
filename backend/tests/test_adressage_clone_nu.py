@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Coline Derycke. See LICENSE.
 """Un clone Windows démarrait en 169.254.x.x et ne rappelait jamais OSIRIS.
 
-Le sysprep remet la carte réseau en DHCP. Sur les VLAN serveurs de Namek, qui
+Le sysprep remet la carte réseau en DHCP. Sur les VLAN serveurs de Site-A, qui
 n'en ont pas, le clone se rabat sur une adresse d'auto-configuration : il
 démarre, VMware Tools tourne, tout va bien — et il ne joint personne. Panne
 parfaitement silencieuse : la machine qui devrait signaler le problème est
@@ -28,7 +28,7 @@ CLES_AUTORISEES = {"guestinfo.osiris.ip", "guestinfo.osiris.gateway", "guestinfo
 
 
 def _body(**o):
-    base = dict(hostname="nk-win-test01", client="Namek", os="windows",
+    base = dict(hostname="sa-win-test01", client="Site-A", os="windows",
                 node="Clus01", storage="ds1", bridge="DATA-Infra",
                 boot_mode="template", template_id=42,
                 ip_cidr="10.0.5.20/24", gateway="10.0.5.1",

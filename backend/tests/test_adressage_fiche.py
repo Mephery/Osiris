@@ -21,7 +21,7 @@ def _vm(mac=MAC, hostname="vm-adr", **kw):
     with Session(engine) as s:
         h = s.exec(select(Hypervisor)).first()
         if not h:
-            h = Hypervisor(name="nova", url="https://pve.test:8006")
+            h = Hypervisor(name="site-b", url="https://pve.test:8006")
             s.add(h); s.commit(); s.refresh(h)
         champs = dict(mac=mac, client="Acme", os="debian", hostname=hostname,
                       hypervisor_id=h.id, proxmox_vm_id=123, proxmox_node="pve",

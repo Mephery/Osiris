@@ -25,7 +25,7 @@ CLES_CLOUD_INIT = {"guestinfo.userdata", "guestinfo.userdata.encoding",
 
 
 def _body(**o):
-    base = dict(hostname="valid-debian", client="Namek", os="debian",
+    base = dict(hostname="valid-debian", client="Site-A", os="debian",
                 node="Clus01", storage="ds1", bridge="DATA-Infra",
                 boot_mode="template", template_id=42,
                 ip_cidr="10.0.5.203/24", gateway="10.0.5.1",

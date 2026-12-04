@@ -138,7 +138,7 @@ def test_les_depots_des_editeurs_sont_mis_a_jour_automatiquement():
 
 # ── Docker et ménage ──────────────────────────────────────────────────────────
 
-_JOINT = dict(join_domain=True, domain="humans.local", domain_join_user="j", domain_join_password="p")
+_JOINT = dict(join_domain=True, domain="acme.local", domain_join_user="j", domain_join_password="p")
 
 
 def test_docker_appartient_au_groupe_ad_declare():

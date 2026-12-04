@@ -2,10 +2,10 @@
 # Copyright (c) 2026 Coline Derycke. See LICENSE.
 """OSIRIS déversait toutes ses VM à la racine du datacenter.
 
-Le vCenter de Namek est rangé par clients — `NAMEK`, `HC-DEV`, `Data-Expertise`,
-`K8S`, `FRANCAS`, `TESSI`, `XIVO`… — et OSIRIS ignorait cette organisation sans
+Le vCenter de Site-A est rangé par clients — `SITE-A`, `ACME-DEV`, `Acme-Data`,
+`K8S`, `ORION`, `VEGA`, `LYRA`… — et OSIRIS ignorait cette organisation sans
 jamais poser la question. Signalé le 21/08 : une VM apparaissait juste sous le
-dossier `XIVO` (la téléphonie), au point de sembler rangée dedans.
+dossier `LYRA` (la téléphonie), au point de sembler rangée dedans.
 
 Le compromis retenu : accepter un nom court quand il ne désigne qu'un dossier,
 exiger le chemin complet quand il est ambigu. Déposer la VM chez le mauvais
@@ -17,16 +17,16 @@ from fastapi import HTTPException
 from vsphere import choisir_dossier
 
 CHEMINS = [
-    "NAMEK", "NAMEK/Prod", "NAMEK/Infra",
-    "Data-Expertise", "Data-Expertise/Linux", "Data-Expertise/Linux/Infra",
-    "XIVO", "TESSI", "No_Backup", "No_Backup/Templates",
+    "SITE-A", "SITE-A/Prod", "SITE-A/Infra",
+    "Acme-Data", "Acme-Data/Linux", "Acme-Data/Linux/Infra",
+    "LYRA", "VEGA", "No_Backup", "No_Backup/Templates",
 ]
 
 
 # ── Ce qui est accepté ────────────────────────────────────────────────────────
 
 def test_le_chemin_complet_est_accepte():
-    assert choisir_dossier(CHEMINS, "Data-Expertise/Linux/Infra") == "Data-Expertise/Linux/Infra"
+    assert choisir_dossier(CHEMINS, "Acme-Data/Linux/Infra") == "Acme-Data/Linux/Infra"
 
 
 def test_un_nom_court_sans_ambiguite_suffit():
@@ -35,11 +35,11 @@ def test_un_nom_court_sans_ambiguite_suffit():
 
 
 def test_la_casse_est_indifferente():
-    assert choisir_dossier(CHEMINS, "xivo") == "XIVO"
+    assert choisir_dossier(CHEMINS, "lyra") == "LYRA"
 
 
 def test_les_barres_superflues_sont_tolerees():
-    assert choisir_dossier(CHEMINS, "/NAMEK/Prod/") == "NAMEK/Prod"
+    assert choisir_dossier(CHEMINS, "/SITE-A/Prod/") == "SITE-A/Prod"
 
 
 def test_rien_de_demande_rend_la_racine():
@@ -57,8 +57,8 @@ def test_un_nom_ambigu_est_REFUSE_et_liste_les_candidats():
     with pytest.raises(HTTPException) as exc:
         choisir_dossier(CHEMINS, "Infra")
     assert exc.value.status_code == 400
-    assert "NAMEK/Infra" in exc.value.detail
-    assert "Data-Expertise/Linux/Infra" in exc.value.detail
+    assert "SITE-A/Infra" in exc.value.detail
+    assert "Acme-Data/Linux/Infra" in exc.value.detail
 
 
 def test_un_dossier_inconnu_est_refuse():

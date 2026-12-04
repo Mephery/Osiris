@@ -1,4 +1,4 @@
-# OSIRIS — Reverse proxy (Humans-Connexion Production)
+# OSIRIS — Reverse proxy (production)
 {
     auto_https disable_redirects
 }
@@ -28,7 +28,7 @@ https://osiris.example.local {
     # ouverts : les machines deployees en ont besoin pour se declarer, et ils n'ont
     # aucune raison d'atteindre la page de connexion.
     #
-    # Plages autorisees : tout FIT (10.231/16, wifi equipe compris) et la plage du VPN
+    # Plages autorisees : tout le reseau interne (ex. 10.0.0.0/8, wifi compris) et la plage du VPN
     # d'administration. N'ouvrir QUE les VPN qui routent reellement vers ce
     # reseau : un VPN d'acces externe n'y donne pas acces, l'autoriser ici ne
     # ferait qu'elargir la surface sans rien debloquer.
@@ -68,7 +68,7 @@ https://10.0.0.1 {
     # ouverts : les machines deployees en ont besoin pour se declarer, et ils n'ont
     # aucune raison d'atteindre la page de connexion.
     #
-    # Plages autorisees : tout FIT (10.231/16, wifi equipe compris) et la plage du VPN
+    # Plages autorisees : tout le reseau interne (ex. 10.0.0.0/8, wifi compris) et la plage du VPN
     # d'administration. N'ouvrir QUE les VPN qui routent reellement vers ce
     # reseau : un VPN d'acces externe n'y donne pas acces, l'autoriser ici ne
     # ferait qu'elargir la surface sans rien debloquer.

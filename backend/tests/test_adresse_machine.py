@@ -21,8 +21,8 @@ MAC = "aabbcc000010"
 
 def _machine(**kw) -> None:
     with Session(engine) as s:
-        p = Profile(name="p", os="debian", default_user="humans")
-        h = Hypervisor(name="nova", url="https://pve.test:8006")
+        p = Profile(name="p", os="debian", default_user="acme")
+        h = Hypervisor(name="site-b", url="https://pve.test:8006")
         s.add_all([p, h])
         s.commit()
         champs = dict(mac=MAC, client="Acme", os="debian", hostname="vm-ip", profile_id=p.id,
@@ -45,7 +45,7 @@ def test_l_adresse_lue_en_direct_l_emporte(client, admin_headers, monkeypatch):
     _machine(ip_cidr="192.0.2.50/24", ip_constatee="192.0.2.99")
     _lecture(monkeypatch, ["192.0.2.77"])
     r = client.get(f"/machines/{MAC}/adresse", headers=admin_headers).json()
-    assert (r["ip"], r["source"], r["compte"]) == ("192.0.2.77", "constatee", "humans")
+    assert (r["ip"], r["source"], r["compte"]) == ("192.0.2.77", "constatee", "acme")
 
 
 def test_parmi_plusieurs_adresses_la_declaree_est_preferee_si_portee(client, admin_headers, monkeypatch):
@@ -97,7 +97,7 @@ def test_une_adresse_remontee_inutilisable_est_ignoree(client, ip):
 def test_le_premier_demarrage_remonte_son_adresse():
     script = main._firstboot_linux_content(
         hostname="srv-test", mac=MAC, ou="",
-        profile_ctx={"os": "debian", "default_user": "humans", "join_domain": False,
+        profile_ctx={"os": "debian", "default_user": "acme", "join_domain": False,
                      "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0},
         linux_apps=[], zabbix=None, osiris_url="http://osiris.test")
     subprocess.run(["bash", "-n"], input=script, text=True, check=True)

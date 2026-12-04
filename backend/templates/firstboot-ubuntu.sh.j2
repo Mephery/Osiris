@@ -839,7 +839,7 @@ _log "Mises a jour automatiques : securite Ubuntu + $(printf '%s\n' $_sites | gr
 
 {% if poste_physique %}
 # ── Antivirus ClamAV (poste de collaborateur) ─────────────────────────────────
-# Demande ISO 27001 (ticket du 23/11, precise par Hugo le 25/11) : ClamAV seul,
+# Demande ISO 27001 (ticket du 23/11, precisee par la direction le 25/11) : ClamAV seul,
 # analyse en temps reel + analyse complete chaque vendredi.
 #
 # Temps reel = clamonacc : le noyau (fanotify) suspend chaque ouverture de
@@ -986,7 +986,7 @@ else
 fi
 
 # ── Pare-feu du poste : tout sort, rien n'entre, pas meme le ping ─────────────
-# Consigne de Hugo (25/11). Un poste ne rend aucun service : SSH n'y est pas
+# Consigne de la direction (25/11). Un poste ne rend aucun service : SSH n'y est pas
 # installe, TeamViewer et les mises a jour sont des connexions SORTANTES.
 # ufw autorise par defaut le ping entrant et la decouverte reseau (mDNS, UPnP) :
 # ces regles sont retournees ici, en IPv4 comme en IPv6.

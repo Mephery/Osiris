@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Coline Derycke. See LICENSE.
 """OSIRIS annonçait « Installé : VLC » sur une machine où apt venait d'échouer.
 
-Constaté le 2026-08-20 en déployant sur un VLAN de Namek sans route vers les
+Constaté le 2026-08-20 en déployant sur un VLAN de Site-A sans route vers les
 dépôts : le journal affichait fièrement « Installe : VLC » trois secondes après
 « Installation des applications via apt... ». Le `_log` suivait l'appel à
 `apt-get install` sans jamais regarder son code de retour.

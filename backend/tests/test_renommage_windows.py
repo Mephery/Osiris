@@ -29,7 +29,7 @@ AVEC_DOMAINE = dict(PROFIL, join_domain=True, domain="exemple.local",
                     domain_join_user="svc_join", domain_join_password="secret")
 
 
-def _rendu(hostname="nk-win-test01", profil=None):
+def _rendu(hostname="sa-win-test01", profil=None):
     env = Environment(loader=FileSystemLoader("templates"), trim_blocks=True,
                       lstrip_blocks=True, autoescape=False)
     return env.get_template("firstboot-windows.ps1.j2").render(
@@ -54,7 +54,7 @@ def _code(script: str) -> str:
 # ── Le nom est-il posé ? ──────────────────────────────────────────────────────
 
 def test_le_nom_voulu_arrive_dans_le_script():
-    assert "nk-win-test01" in _code(_rendu())
+    assert "sa-win-test01" in _code(_rendu())
 
 
 def test_hors_domaine_un_renommage_autonome_a_lieu():

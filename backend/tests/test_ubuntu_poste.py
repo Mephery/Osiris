@@ -177,9 +177,9 @@ def test_une_jonction_impossible_est_dite_au_lieu_d_etre_sautee():
 
 
 def test_une_jonction_complete_reste_controlee_par_realm():
-    script = _firstboot_poste(join_domain=True, domain="humans.local",
+    script = _firstboot_poste(join_domain=True, domain="acme.local",
                               domain_join_user="j", domain_join_password="p")
-    assert 'grep -q "humans.local"' in script and "NON TENTEE" not in script
+    assert 'grep -q "acme.local"' in script and "NON TENTEE" not in script
 
 
 # ── Durcissement d'un poste (ClamAV + pare-feu, consigne du 25/11) ───────────
@@ -488,7 +488,7 @@ def test_le_script_de_rotation_rendu_est_du_bash_valide(tmp_path):
 
 # ── Sudo par groupe AD (27/11 : « sudo est un droit temporaire affecté ») ────
 
-_JOINT = dict(join_domain=True, domain="humans.local",
+_JOINT = dict(join_domain=True, domain="acme.local",
               domain_join_user="j", domain_join_password="p")
 
 
@@ -548,7 +548,7 @@ def test_le_groupe_sudo_du_domaine_arrive_dans_le_script(client):
     from sqlmodel import Session
     from models import DomainConfig
     with Session(main.engine) as s:
-        dc = DomainConfig(organization_id=1, name="d", domain="humans.local",
+        dc = DomainConfig(organization_id=1, name="d", domain="acme.local",
                           linux_sudo_group="hc-g-sudo")
         s.add(dc); s.commit(); s.refresh(dc)
         p = Profile(name="poste", os="ubuntu", machine_type="workstation",
@@ -562,7 +562,7 @@ def test_le_groupe_sudo_du_domaine_arrive_dans_le_script(client):
 def test_le_domaine_local_est_route_vers_le_dns_et_pas_le_mdns():
     """« No such realm found » : systemd-resolved garde les .local pour le mDNS."""
     s = _firstboot_durci(**_JOINT)
-    assert "_dom_routage='~humans.local'" in s
+    assert "_dom_routage='~acme.local'" in s
     assert "dispatcher.d/50-osiris-domaine-ad" in s
     assert s.index("_dom_routage=") < s.index("realm join")
 
@@ -573,7 +573,7 @@ def test_la_jonction_passe_en_ldaps_et_la_verification_tls_est_retablie():
     avant, apres = s.index("echo 'TLS_REQCERT never'"), s.index('mv -f "$_ldap_conf.osiris-avant-jonction"')
     assert avant < s.index("realm join") < apres
     # Restauration AVANT le test de réussite : elle a lieu même si la jonction échoue.
-    assert apres < s.index('if realm list 2>/dev/null | grep -q "humans.local"; then\n    _log "Jonction AD reussie"')
+    assert apres < s.index('if realm list 2>/dev/null | grep -q "acme.local"; then\n    _log "Jonction AD reussie"')
 
 
 def test_sssd_passe_en_gssapi_et_le_rapport_exige_qu_il_soit_en_ligne():
@@ -599,7 +599,7 @@ def test_la_commande_de_jonction_avec_ou_reste_une_seule_commande(tmp_path):
     for script in (s, s2):
         ligne = script[script.index("_jonction_sortie=$("):script.index("|| true", script.index("_jonction_sortie=$("))]
         assert "\\ " not in ligne.replace("\\\n", "")   # aucune barre suivie d'espace
-    assert "--computer-ou='OU=Linux,DC=acme,DC=local' humans.local" in s2
+    assert "--computer-ou='OU=Linux,DC=acme,DC=local' acme.local" in s2
 
 
 def test_le_poste_demarre_en_graphique_avec_la_case_du_pin():
@@ -641,7 +641,7 @@ def test_jonction_et_compte_de_secours_avant_les_logiciels():
     son compte de secours avec un mot de passe que personne ne connaissait."""
     ctx = {"os": "ubuntu", "default_user": "osiris", "machine_type": "workstation",
            "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0, "set_root_password": True,
-           "join_domain": True, "domain": "humans.local", "domain_join_user": "j",
+           "join_domain": True, "domain": "acme.local", "domain_join_user": "j",
            "domain_join_password": "p"}
     firefox = SimpleNamespace(id=1, name="Firefox", apt_package="firefox", linux_source="apt",
                               linux_repo="", linux_repo_key="", linux_post_install="",

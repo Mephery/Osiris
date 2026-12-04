@@ -4,7 +4,7 @@
 
 Une image Ubuntu arrive avec les pools NTP publics et le miroir apt d'origine.
 Sur un réseau qui n'autorise que certaines destinations — le cas de tous les VLAN
-de Namek — les deux sont injoignables, et le silence coûte cher.
+de Site-A — les deux sont injoignables, et le silence coûte cher.
 
 Pour l'heure, ce n'est pas du confort : Kerberos refuse toute authentification
 au-delà de cinq minutes d'écart. Une machine qui dérive perd sa jonction au

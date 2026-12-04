@@ -36,7 +36,7 @@ describe('resumeRedeploiement', () => {
   })
 
   it('une VM est prévenue que ça part tout de suite', () => {
-    expect(resumeRedeploiement({ ...base, proxmox_vm_id: 9005 }, 'Namek', MAINTENANT).consequence).toMatch(/tout de suite/)
-    expect(resumeRedeploiement(base, 'Namek', MAINTENANT).consequence).toMatch(/prochain démarrage sur le réseau/)
+    expect(resumeRedeploiement({ ...base, proxmox_vm_id: 9005 }, 'Site-A', MAINTENANT).consequence).toMatch(/tout de suite/)
+    expect(resumeRedeploiement(base, 'Site-A', MAINTENANT).consequence).toMatch(/prochain démarrage sur le réseau/)
   })
 })

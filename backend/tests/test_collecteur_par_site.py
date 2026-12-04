@@ -36,7 +36,7 @@ def _org(slug="acme", collecteur="") -> Organization:
 
 def _hv(collecteur="") -> Hypervisor:
     with Session(engine) as session:
-        h = Hypervisor(name="Nova", type="proxmox", url="https://pve.test:8006",
+        h = Hypervisor(name="Site-B", type="proxmox", url="https://pve.test:8006",
                        token_id="osiris@pve!osiris", token_secret="",
                        zabbix_server=collecteur)
         session.add(h)
@@ -118,7 +118,7 @@ def test_le_script_de_premier_demarrage_porte_le_bon_collecteur(client, clean_db
         session.add(profil)
         session.commit()
         session.refresh(profil)
-        session.add(Machine(mac="aabbccddeeff", hostname="SRV-NOVA", client="Acme",
+        session.add(Machine(mac="aabbccddeeff", hostname="SRV-SITE-B", client="Acme",
                             os="ubuntu", profile_id=profil.id,
                             organization_id=org.id, hypervisor_id=hv.id))
         session.commit()
@@ -135,7 +135,7 @@ def test_le_script_de_premier_demarrage_porte_le_bon_collecteur(client, clean_db
 
 def test_le_collecteur_sedite_sur_la_fiche(client, admin_headers):
     hv = client.post("/hypervisors", headers=admin_headers, json={
-        "name": "Nova", "url": "https://pve.test:8006",
+        "name": "Site-B", "url": "https://pve.test:8006",
         "token_id": "osiris@pve!osiris", "token_secret": "s3cret",
         "zabbix_server": PROXY_SITE}).json()
     assert hv["zabbix_server"] == PROXY_SITE
@@ -150,7 +150,7 @@ def test_le_collecteur_sedite_sur_la_fiche(client, admin_headers):
 def test_une_fiche_sans_collecteur_reste_valide(client, admin_headers):
     """Le champ est optionnel : ne pas le renseigner ne doit rien exiger de plus."""
     resp = client.post("/hypervisors", headers=admin_headers, json={
-        "name": "FIT", "url": "https://fit.test:8006",
+        "name": "Site-C", "url": "https://site-c.test:8006",
         "token_id": "osiris@pve!osiris", "token_secret": "s3cret"})
 
     assert resp.status_code in (200, 201), resp.text

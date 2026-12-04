@@ -301,21 +301,21 @@ describe('gabaritsPourMode', () => {
 })
 
 describe('distribution des gabarits', () => {
-  // Ce que montrait Nova le 25/09 : Ubuntu choisi, Debian proposé à égalité
-  const nova = [
+  // Ce que montrait Site-B le 25/09 : Ubuntu choisi, Debian proposé à égalité
+  const siteB = [
     { vmid: 9003, name: 'ubuntu-24.04-osiris-v3', famille: 'linux', distribution: 'ubuntu', osiris: { os: '', etat: 'inconnu' } },
     { vmid: 9005, name: 'debian-12-osiris', famille: 'linux', distribution: 'debian', osiris: { os: 'linux', etat: 'a_jour' } },
   ]
 
   it("ne propose pas un gabarit Debian quand on a choisi Ubuntu", () => {
-    const g = gabaritsPourMode(nova, 'cloudinit', 'ubuntu')
+    const g = gabaritsPourMode(siteB, 'cloudinit', 'ubuntu')
     expect(g.proposes.map(m => m.vmid)).toEqual([9003])
     expect(g.autres.map(m => m.vmid)).toEqual([9005])
   })
 
   it('présélectionne le gabarit de la distribution choisie', () => {
-    expect(gabaritParDefaut(nova, 'cloudinit', 'ubuntu')).toBe('9003')
-    expect(gabaritParDefaut(nova, 'cloudinit', 'debian')).toBe('9005')
+    expect(gabaritParDefaut(siteB, 'cloudinit', 'ubuntu')).toBe('9003')
+    expect(gabaritParDefaut(siteB, 'cloudinit', 'debian')).toBe('9005')
   })
 
   it("entre deux gabarits de la distribution, l'agent à jour puis la version la plus récente", () => {

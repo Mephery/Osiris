@@ -27,7 +27,7 @@ RSA = ("ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDsxyO8yzHmIbPQNeIbRLWM6ghD24jmwDef
        "L4hzTZAPVmldksUPBbCd26f+Vpj6695IKaUDDP+ZyiELgqIBpiDX0HlazfaVOIJWm3TEBcGivbsacNh4xqztNF root@bastion")
 ED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOJMLT5FY7PGlhMRilTN7PKYnQ1zZb6V0JHZJo0GGYcl pxe@site"
 
-_PROFIL = {"os": "debian", "default_user": "humans", "join_domain": False, "machine_type": "server",
+_PROFIL = {"os": "debian", "default_user": "acme", "join_domain": False, "machine_type": "server",
            "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0, "set_root_password": True}
 
 
@@ -42,7 +42,7 @@ def _script(**hv):
 
 def _hv(client, admin_headers) -> int:
     r = client.post("/hypervisors", headers=admin_headers, json={
-        "name": "nova", "url": "https://pve.test:8006", "tls_verify": False})
+        "name": "site-b", "url": "https://pve.test:8006", "tls_verify": False})
     assert r.status_code in (200, 201), r.text
     return r.json()["id"]
 
@@ -88,7 +88,7 @@ def test_root_ne_recoit_jamais_de_mot_de_passe_quand_le_site_en_donne_un():
     """Un seul mot de passe par fiche, et c'est celui du compte du profil."""
     contenu = _script(ssh_password_login=True)
     assert "Mot de passe root de secours" not in contenu
-    assert "echo 'humans'\":$_mdp_site\" | chpasswd" in contenu
+    assert "echo 'acme'\":$_mdp_site\" | chpasswd" in contenu
 
 
 def test_le_bloc_passe_apres_le_durcissement_serveur():
@@ -106,7 +106,7 @@ def _fragments(contenu: str) -> str:
 
 
 @pytest.mark.skipif(not shutil.which("sshd") and not shutil.which("/usr/sbin/sshd"), reason="sshd absent")
-def test_sshd_applique_root_par_cle_et_mot_de_passe_pour_humans_seul(tmp_path):
+def test_sshd_applique_root_par_cle_et_mot_de_passe_pour_le_compte_du_profil_seul(tmp_path):
     sshd = shutil.which("sshd") or "/usr/sbin/sshd"
     cle_hote = tmp_path / "hote"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(cle_hote)], check=True)
@@ -131,7 +131,7 @@ def test_sshd_applique_root_par_cle_et_mot_de_passe_pour_humans_seul(tmp_path):
     # plus récentes gardent `prohibit-password`. Seul compte : pas `yes`.
     assert effectif("root")["permitrootlogin"] in ("prohibit-password", "without-password")
     assert effectif("root")["passwordauthentication"] == "no"
-    assert effectif("humans")["passwordauthentication"] == "yes"
+    assert effectif("acme")["passwordauthentication"] == "yes"
     assert effectif("jdupont")["passwordauthentication"] == "no"
 
 
@@ -141,7 +141,7 @@ def test_sshd_applique_root_par_cle_et_mot_de_passe_pour_humans_seul(tmp_path):
 def test_les_acces_du_site_comptent_comme_une_porte(monkeypatch):
     from types import SimpleNamespace
     from models import Profile
-    profil = Profile(name="Sans clé", os="debian", default_user="humans", join_domain=False)
+    profil = Profile(name="Sans clé", os="debian", default_user="acme", join_domain=False)
     monkeypatch.setattr(main, "_resolve_profile_for_vm", lambda body: profil)
     body = SimpleNamespace(os="debian")
     main._refuser_vm_sans_acces(body, Hypervisor(name="s", url="u", ssh_root_keys=RSA))
@@ -155,9 +155,9 @@ def test_la_fiche_dit_quel_compte_porte_le_mot_de_passe(client, admin_headers):
     fiche ne doit pas annoncer « root » quand root n'a justement aucun mot de passe."""
     from models import Machine, Profile
     with Session(engine) as s:
-        p = Profile(name="p", os="debian", default_user="humans")
-        avec = Hypervisor(name="nova", url="u", ssh_password_login=True)
-        sans = Hypervisor(name="namek", url="u")
+        p = Profile(name="p", os="debian", default_user="acme")
+        avec = Hypervisor(name="site-b", url="u", ssh_password_login=True)
+        sans = Hypervisor(name="site-a", url="u")
         s.add_all([p, avec, sans])
         s.commit()
         s.add_all([
@@ -171,4 +171,4 @@ def test_la_fiche_dit_quel_compte_porte_le_mot_de_passe(client, admin_headers):
     r = client.get("/machines", headers=admin_headers)
     assert r.status_code == 200, r.text
     par_nom = {m["hostname"]: m["compte_mdp"] for m in r.json()}
-    assert par_nom == {"vm-a": "humans", "vm-b": "root", "pc-c": ""}
+    assert par_nom == {"vm-a": "acme", "vm-b": "root", "pc-c": ""}

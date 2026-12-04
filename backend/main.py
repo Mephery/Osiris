@@ -3293,7 +3293,7 @@ def normaliser_etiquette_glpi(valeur: str) -> str:
 def _glpi_context(org: Optional["Organization"], poste: bool,
                   profile: Optional["Profile"] = None) -> Optional[dict]:
     """L'agent GLPI à poser, ou None. Postes seulement : les serveurs sont
-    inventoriés par ailleurs (Horus, à partir de la supervision).
+    inventoriés par ailleurs (par l'outil d'inventaire, à partir de la supervision).
 
     L'étiquette du PROFIL l'emporte sur celle de l'organisation : un même
     domaine peut couvrir deux entités GLPI (Orion Nord et Orion Sud)."""
@@ -7320,7 +7320,7 @@ def deploiements_muets(seuil_minutes: int = DEPLOIEMENT_MUET_MINUTES) -> int:
 
 # Types de stockage Proxmox capables de porter un qcow2. Les autres (RBD, LVM-thin,
 # ZFS…) n'acceptent que du raw, et leur passer `format=qcow2` fait échouer la
-# création de la VM — Lab_CEPH sur le cluster FIT est précisément dans ce cas.
+# création de la VM — Lab_CEPH sur le cluster Site-C est précisément dans ce cas.
 _STORAGE_TYPES_FICHIER = {"dir", "nfs", "cifs", "glusterfs", "cephfs"}
 
 
@@ -7563,7 +7563,7 @@ class ProxmoxProvider:
 
         Volontairement séparé de `list_nodes` : Proxmox donne bien un `maxdisk`
         par nœud, mais c'est la RACINE de l'hyperviseur, pas l'endroit où
-        atterrissent les VM. Sur Nova, cette racine annonce 446 Go quand le Ceph
+        atterrissent les VM. Sur Site-B, cette racine annonce 446 Go quand le Ceph
         qui porte réellement les disques en offre 17 To — l'afficher là tromperait.
 
         `cluster/resources` répond UNE LIGNE PAR NŒUD, y compris pour un stockage
@@ -9070,7 +9070,7 @@ async def _provision_vm(h: Hypervisor, body, vm_id: int, mac_colons: str,
         # La création est une TÂCHE Proxmox, et l'ajout au pool en fait partie.
         # Démarrer sans l'attendre, c'est démarrer une VM qui n'est pas encore dans
         # le pool — or le jeton n'a de droits QUE par le pool : 403 VM.PowerMgmt,
-        # VM laissée sans fiche (vu le 09/10 sur FIT). Les clones attendaient déjà.
+        # VM laissée sans fiche (vu le 09/10 sur Site-C). Les clones attendaient déjà.
         upid = await _proxmox_post(h, f"/api2/json/nodes/{body.node}/qemu", vm_config)
         if isinstance(upid, str):
             await _proxmox_wait_task(h, body.node, upid)
@@ -9118,7 +9118,7 @@ async def _provision_vm(h: Hypervisor, body, vm_id: int, mac_colons: str,
         # cloud-init se désactive, et la configuration réseau de l'image — qui
         # vise la carte de la VM de CONSTRUCTION par son adresse MAC — ne
         # correspond plus à rien. Le clone démarrait carte éteinte, sans jamais
-        # demander d'adresse (vu le 07/10 sur FIT, gabarit Ubuntu 9006).
+        # demander d'adresse (vu le 07/10 sur Site-C, gabarit Ubuntu 9006).
         ide2 = str(conf.get("ide2", ""))
         a_retirer = ["ide2"] if "cdrom" in ide2 and "cloudinit" not in ide2 else []
         # Le mot de passe cloud-init du gabarit : jamais hérité (cf. chemin cloud-init)
@@ -9173,8 +9173,8 @@ async def _provision_vm(h: Hypervisor, body, vm_id: int, mac_colons: str,
         cloud_config["smbios1"] = _smbios_avec_jeton(conf_clone, jeton)
         # Le mot de passe cloud-init du GABARIT, recopié par le clone : cloud-init le
         # poserait sur le compte du profil (`ciuser` ci-dessous), donc le même mot
-        # de passe sur toutes les VM du gabarit. Vu le 07/10 sur le 9003 de Nova et
-        # de FIT, resté de sa construction. Un compte d'administration n'a que des
+        # de passe sur toutes les VM du gabarit. Vu le 07/10 sur le 9003 de Site-B et
+        # de Site-C, resté de sa construction. Un compte d'administration n'a que des
         # clés ; l'accès console de secours, c'est le mot de passe root par machine.
         if conf_clone.get("cipassword"):
             cloud_config["delete"] = "cipassword"

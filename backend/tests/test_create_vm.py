@@ -518,7 +518,7 @@ def test_windows_attend_la_creation_avant_de_demarrer(client, admin_headers,
                                                       monkeypatch, tmp_path):
     """La création est une TÂCHE Proxmox, qui range aussi la VM dans le pool. Le
     jeton n'ayant de droits QUE par le pool, démarrer avant la fin de la tâche
-    donnait 403 VM.PowerMgmt et une VM sans fiche (FIT, 09/10)."""
+    donnait 403 VM.PowerMgmt et une VM sans fiche (Site-C, 09/10)."""
     hv_id = _make_hypervisor()
     captured: dict = {}
     _iso_bidon(tmp_path, monkeypatch)

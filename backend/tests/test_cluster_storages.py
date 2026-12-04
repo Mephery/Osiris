@@ -4,7 +4,7 @@
 
 L'information manquait à l'encart « Tester », et elle ne pouvait PAS être prise
 dans le tableau des nœuds : le `maxdisk` que Proxmox donne par nœud est la racine
-de l'hyperviseur, pas l'endroit où atterrissent les VM. Sur Nova cette racine
+de l'hyperviseur, pas l'endroit où atterrissent les VM. Sur Site-B cette racine
 annonce 446 Go quand le Ceph qui porte les disques en offre 17 To.
 
 Deux pièges que ces tests verrouillent :
@@ -30,7 +30,7 @@ def _hv() -> int:
         return h.id
 
 
-# Extrait fidèle de ce que renvoie le cluster Nova (4 nœuds), y compris la
+# Extrait fidèle de ce que renvoie le cluster Site-B (4 nœuds), y compris la
 # répétition des stockages partagés et les dépôts de sauvegarde.
 RESSOURCES_NOVA = [
     *[{"storage": "backup_pbs11", "node": n, "shared": 1, "status": "available",

@@ -37,7 +37,7 @@ CLE = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexemple coline@poste"
 
 def _profil(**kw) -> int:
     champs = dict(name="Serveur sans clé", os="debian", machine_type="server",
-                  default_user="humans", join_domain=False)
+                  default_user="acme", join_domain=False)
     champs.update(kw)
     with Session(engine) as s:
         p = Profile(**champs)
@@ -108,7 +108,7 @@ def test_sans_aucun_profil_le_message_dit_d_en_creer_un(clean_db):
 def script() -> str:
     return main._firstboot_linux_content(
         hostname="srv-acces", mac="aabbccddeeff", ou="",
-        profile_ctx={"os": "debian", "default_user": "humans", "join_domain": False,
+        profile_ctx={"os": "debian", "default_user": "acme", "join_domain": False,
                      "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0,
                      "machine_type": "server"},
         linux_apps=[], zabbix=None, osiris_url="http://osiris.test",
@@ -121,9 +121,9 @@ def _fonction(script: str) -> str:
     return m.group(0)
 
 
-def _portes(tmp_path, script, *, cles="", mdp="humans L\nroot L", ssh_actif=True, domaine="",
+def _portes(tmp_path, script, *, cles="", mdp="acme L\nroot L", ssh_actif=True, domaine="",
             cles_root="", sshd="PermitRootLogin no\n"):
-    """Exécute le contrôle contre de faux comptes : humans et root, rien d'autre."""
+    """Exécute le contrôle contre de faux comptes : acme et root, rien d'autre."""
     (tmp_path / "sshd_config").write_text(sshd)
     racine = tmp_path / "root/.ssh"
     racine.mkdir(parents=True, exist_ok=True)
@@ -131,8 +131,8 @@ def _portes(tmp_path, script, *, cles="", mdp="humans L\nroot L", ssh_actif=True
     (tmp_path / "passwd").write_text(
         "root:x:0:0:root:/root:/bin/bash\n"
         "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
-        "humans:x:1000:1000::/home/humans:/bin/bash\n")
-    ssh = tmp_path / "home/humans/.ssh"
+        "acme:x:1000:1000::/home/acme:/bin/bash\n")
+    ssh = tmp_path / "home/acme/.ssh"
     ssh.mkdir(parents=True, exist_ok=True)
     (ssh / "authorized_keys").write_text(cles)
     etats = dict(l.split() for l in mdp.splitlines())
@@ -153,12 +153,12 @@ def _portes(tmp_path, script, *, cles="", mdp="humans L\nroot L", ssh_actif=True
 
 
 def test_la_machine_du_17_09_n_a_aucune_porte(tmp_path, script):
-    """Ni clé, humans sans mot de passe (L), root verrouillé, pas de domaine."""
+    """Ni clé, acme sans mot de passe (L), root verrouillé, pas de domaine."""
     assert _portes(tmp_path, script) == ""
 
 
 def test_une_cle_est_une_porte(tmp_path, script):
-    assert _portes(tmp_path, script, cles=CLE + "\n") == " cle SSH (humans)"
+    assert _portes(tmp_path, script, cles=CLE + "\n") == " cle SSH (acme)"
 
 
 def test_une_cle_sans_serveur_SSH_n_en_est_pas_une(tmp_path, script):
@@ -171,7 +171,7 @@ def test_un_fichier_de_cles_fait_de_commentaires_n_ouvre_rien(tmp_path, script):
 
 def test_le_mot_de_passe_root_est_une_porte(tmp_path, script):
     """Le secours console, ou un compte hérité du gabarit avec son mot de passe."""
-    assert _portes(tmp_path, script, mdp="humans L\nroot P") == " mot de passe (root)"
+    assert _portes(tmp_path, script, mdp="acme L\nroot P") == " mot de passe (root)"
 
 
 def test_un_domaine_joint_est_une_porte(tmp_path, script):
@@ -180,7 +180,7 @@ def test_un_domaine_joint_est_une_porte(tmp_path, script):
 
 def test_un_compte_sans_shell_n_est_pas_une_porte(tmp_path, script):
     """daemon a un mot de passe utilisable mais /usr/sbin/nologin."""
-    assert _portes(tmp_path, script, mdp="humans L\nroot L\ndaemon P") == ""
+    assert _portes(tmp_path, script, mdp="acme L\nroot L\ndaemon P") == ""
 
 
 def test_zero_porte_passe_la_machine_en_ECHEC(script):
@@ -217,4 +217,4 @@ def test_la_cle_de_courtoisie_des_images_cloud_n_ouvre_rien(tmp_path, script):
     courtoisie = ('no-port-forwarding,no-agent-forwarding,command="echo \'Please login as the user '
                   'debian rather than root.\';sleep 10" ' + CLE)
     assert _portes(tmp_path, script, cles=courtoisie) == ""
-    assert _portes(tmp_path, script, cles=courtoisie + "\n" + CLE) == " cle SSH (humans)"
+    assert _portes(tmp_path, script, cles=courtoisie + "\n" + CLE) == " cle SSH (acme)"

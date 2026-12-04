@@ -52,7 +52,7 @@ def test_un_redeploiement_ne_recree_plus_le_compte(client, admin_headers):
         m = s.exec(select(Machine)).first()
         script = main._firstboot_linux_content(
             hostname=m.hostname, mac=MAC, ou="",
-            profile_ctx={"os": "debian", "default_user": "humans", "join_domain": False,
+            profile_ctx={"os": "debian", "default_user": "acme", "join_domain": False,
                          "app_ids": "", "tv_suffix": "", "vm_data_disk_gb": 0},
             linux_apps=[], zabbix=None, osiris_url="http://osiris.test",
             compte=json.loads(m.compte) if m.compte else None)

@@ -21,7 +21,7 @@ from main import VmCreateBody
 
 
 def _body(**overrides) -> VmCreateBody:
-    base = dict(hostname="srv-win", client="Namek", os="windows",
+    base = dict(hostname="srv-win", client="Site-A", os="windows",
                 node="Clus01", storage="ds1", bridge="DATA-Infra",
                 boot_mode="template", template_id=None)
     base.update(overrides)

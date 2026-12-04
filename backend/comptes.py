@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Coline Derycke. See LICENSE.
 """Le compte d'une personne précise sur UNE VM Linux : un nom, une clé SSH, sudo ou non.
 
-Distinct du compte d'administration du profil (`humans`), posé sur toutes les VM
+Distinct du compte d'administration du profil (`acme`), posé sur toutes les VM
 du profil : celui-ci n'existe que sur la machine demandée — le développeur d'un
 client, par exemple. La clé est OBLIGATOIRE : les VM refusent la connexion SSH
 par mot de passe, un compte sans clé existerait sans que personne puisse y entrer.

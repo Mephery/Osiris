@@ -16,7 +16,7 @@ from jinja2 import Environment, FileSystemLoader
 from comptes import COMPTE_GABARIT, valider_compte, CompteVm
 
 
-def _rendu(default_user: str = "humans", compte_gabarit: str = COMPTE_GABARIT) -> str:
+def _rendu(default_user: str = "acme", compte_gabarit: str = COMPTE_GABARIT) -> str:
     env = Environment(loader=FileSystemLoader("templates"), trim_blocks=True,
                       lstrip_blocks=True, autoescape=False)
     env.filters.setdefault("bash_squote", lambda v: "'" + str(v).replace("'", "'\\''") + "'")
@@ -34,7 +34,7 @@ def _bloc(script: str) -> str:
     return script[debut:fin]
 
 
-def _executer(tmp_path, *, present=True, userdel_ok=True, default_user="humans") -> dict:
+def _executer(tmp_path, *, present=True, userdel_ok=True, default_user="acme") -> dict:
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     etat = tmp_path / "present"
