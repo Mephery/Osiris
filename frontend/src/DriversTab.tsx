@@ -83,7 +83,7 @@ export function DriversTab({ token }: { token: string }) {
   return (
     <div className="osiris-table-wrap overflow-x-auto">
       <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800/80">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Catalogue Drivers</h2>
+        <h2 className="text-sm font-semibold text-slate-500">Catalogue Drivers</h2>
         <div className="flex gap-2 flex-wrap">
           <button onClick={() => { setDriversLoading(true); fetchDrivers() }} className="osiris-btn-ghost text-[10px]">
             {driversLoading ? 'Chargement…' : <><IcoRefresh cls="w-3 h-3 inline" /> Rafraîchir</>}
@@ -102,7 +102,7 @@ export function DriversTab({ token }: { token: string }) {
       {driversLoading ? (
         <SkeletonRows count={6} cols={5} />
       ) : drivers.length === 0 ? (
-        <p className="text-slate-700 font-mono text-xs p-5">Aucun driver : lancez une synchronisation pour remplir le catalogue.</p>
+        <p className="text-slate-500 text-xs p-5">Aucun driver : lancez une synchronisation pour remplir le catalogue.</p>
       ) : (() => {
         const q = driverSearch.toLowerCase()
         const isSearching = q.length > 0
@@ -133,7 +133,7 @@ export function DriversTab({ token }: { token: string }) {
               </label>
             </td>
             <td className="px-4 py-2 font-mono text-xs text-slate-500">{d.os_code}</td>
-            <td className="px-4 py-2 font-mono text-xs text-slate-600 whitespace-nowrap">{d.size_mb ? `${d.size_mb} MB` : '—'}</td>
+            <td className="px-4 py-2 text-xs text-slate-600 whitespace-nowrap">{d.size_mb ? `${d.size_mb} MB` : '—'}</td>
             <td className="px-4 py-2">
               <span className={`osiris-status-badge ${
                 d.status === 'ready'       ? 'osiris-status--deployed' :
@@ -167,7 +167,7 @@ export function DriversTab({ token }: { token: string }) {
                 value={driverSearch} onChange={e => setDriverSearch(e.target.value)}
                 className="osiris-input text-xs flex-1 max-w-sm" />
               {isSearching && (
-                <span className="text-[10px] font-mono text-slate-600">
+                <span className="text-xs text-slate-600">
                   {Object.values(groups).flat().length} résultat{Object.values(groups).flat().length !== 1 ? 's' : ''}
                 </span>
               )}
@@ -178,7 +178,7 @@ export function DriversTab({ token }: { token: string }) {
               <table className="w-full text-sm">
                 <thead><tr className="border-b border-slate-800/80">
                   {['Modèle', 'OS', 'Taille', 'Statut', 'Action'].map(h => (
-                    <th key={h} className="text-left px-4 py-3 text-[10px] font-semibold uppercase tracking-widest text-slate-600 whitespace-nowrap">{h}</th>
+                    <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-slate-400 whitespace-nowrap">{h}</th>
                   ))}
                 </tr></thead>
                 <tbody>
@@ -200,7 +200,7 @@ export function DriversTab({ token }: { token: string }) {
                         className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-slate-800/30 transition-colors text-left">
                         <span className="text-slate-500 w-3 flex-shrink-0">{open ? <IcoChevDown /> : <IcoChevRight />}</span>
                         <span className="font-bold text-sm text-white tracking-wide">{vendorLabel[vendor]}</span>
-                        <span className="text-[10px] font-mono text-slate-600">{total} modèle{total !== 1 ? 's' : ''}</span>
+                        <span className="text-xs text-slate-600">{total} modèle{total !== 1 ? 's' : ''}</span>
                         {ready > 0 && <span className="text-[10px] font-mono text-emerald-600">{ready} prêt{ready !== 1 ? 's' : ''}</span>}
                         <span className="ml-auto text-[10px] text-slate-700">{open ? 'Fermer' : 'Ouvrir'}</span>
                       </button>
@@ -210,13 +210,13 @@ export function DriversTab({ token }: { token: string }) {
                           <table className="w-full text-sm">
                             <thead><tr className="border-b border-slate-800/60">
                               {['Modèle', 'OS', 'Taille', 'Statut', 'Action'].map(h => (
-                                <th key={h} className="text-left px-4 py-2.5 text-[10px] font-semibold uppercase tracking-widest text-slate-700 whitespace-nowrap">{h}</th>
+                                <th key={h} className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400 whitespace-nowrap">{h}</th>
                               ))}
                             </tr></thead>
                             <tbody>
                               {items.slice(0, 200).map(d => <DriverRow key={d.id} d={d} />)}
                               {items.length > 200 && (
-                                <tr><td colSpan={5} className="px-4 py-3 text-center text-[10px] font-mono text-slate-700">
+                                <tr><td colSpan={5} className="px-4 py-3 text-center text-xs text-slate-500">
                                   … {items.length - 200} modèles masqués — utilisez la recherche pour les trouver
                                 </td></tr>
                               )}

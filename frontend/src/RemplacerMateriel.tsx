@@ -55,7 +55,7 @@ export function RemplacerMateriel({ machine, token, onRemplace }: {
 
   return (
     <div className="border border-amber-800/60 rounded p-3 space-y-2">
-      <p className="text-[9px] uppercase tracking-widest text-amber-500">Remplacer le matériel</p>
+      <p className="text-xs text-amber-500 font-medium">Remplacer le matériel</p>
       <p className="text-[11px] text-slate-400 leading-relaxed">
         La fiche <span className="text-white">{machine.hostname}</span> passe au nouveau PC : même nom, profil,
         organisation et historique. L'inventaire et le pack de pilotes de l'ancien PC sont oubliés

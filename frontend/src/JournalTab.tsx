@@ -45,7 +45,7 @@ export function JournalTab({ token, onUnauthorized, nomDe, onOuvrirFiche }: {
   return (
     <div className="osiris-table-wrap overflow-x-auto">
       <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-slate-800/80">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500 mr-auto">Journal d'activité</h2>
+        <h2 className="text-sm font-semibold text-slate-500 mr-auto">Journal d'activité</h2>
         <select value={auditFilterAction} onChange={e => setAuditFilterAction(e.target.value)}
           className="osiris-input text-[10px] py-1 w-40">
           <option value="">Toutes les actions</option>
@@ -67,13 +67,13 @@ export function JournalTab({ token, onUnauthorized, nomDe, onOuvrirFiche }: {
       {auditLoading ? (
         <SkeletonRows count={6} cols={5} />
       ) : auditLogs.length === 0 ? (
-        <p className="text-slate-700 font-mono text-xs p-5">Aucune entrée de journal</p>
+        <p className="text-slate-500 text-xs p-5">Aucune entrée de journal</p>
       ) : (
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-slate-800/80">
               {['Horodatage', 'Utilisateur', 'Action', 'Machine', 'Détails'].map(h => (
-                <th key={h} className="text-left px-4 py-2.5 text-[10px] font-semibold uppercase tracking-widest text-slate-600 whitespace-nowrap">{h}</th>
+                <th key={h} className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400 whitespace-nowrap">{h}</th>
               ))}
             </tr>
           </thead>
@@ -82,7 +82,7 @@ export function JournalTab({ token, onUnauthorized, nomDe, onOuvrirFiche }: {
               const meta = ACTION_META[entry.action] ?? { label: entry.action, cls: 'text-slate-500 border-slate-700' }
               return (
                 <tr key={entry.id} className="osiris-row">
-                  <td className="px-4 py-2.5 font-mono text-xs text-slate-500 whitespace-nowrap">
+                  <td className="px-4 py-2.5 text-xs text-slate-500 whitespace-nowrap">
                     {new Date(entry.timestamp).toLocaleDateString('fr-FR', {
                       day: '2-digit', month: '2-digit', year: '2-digit',
                       hour: '2-digit', minute: '2-digit', second: '2-digit'
@@ -90,7 +90,7 @@ export function JournalTab({ token, onUnauthorized, nomDe, onOuvrirFiche }: {
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-slate-400 whitespace-nowrap">{entry.user_email}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap">
-                    <span className={`inline-block border rounded px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider ${meta.cls}`}>
+                    <span className={`inline-block border rounded px-2 py-0.5 text-xs font-mono ${meta.cls} font-medium`}>
                       {meta.label}
                     </span>
                   </td>

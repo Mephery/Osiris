@@ -128,11 +128,11 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
 
   return (
     <div className="osiris-table-wrap p-5 space-y-6 max-w-4xl">
-      <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Hyperviseurs</h2>
+      <h2 className="text-sm font-semibold text-slate-500">Hyperviseurs</h2>
 
       {/* Liste */}
       <div className="space-y-3">
-        {hypervisors.length === 0 && <p className="text-slate-700 text-xs font-mono">Aucun hyperviseur enregistré</p>}
+        {hypervisors.length === 0 && <p className="text-slate-500 text-xs">Aucun hyperviseur enregistré</p>}
         {hypervisors.map(h => {
           const result = hvTestResult[h.id]
           return (
@@ -141,9 +141,9 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-white font-medium">{h.name}</span>
-                    <span className="inline-block border border-blue-800/60 text-blue-400 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider">{h.type}</span>
-                    {!h.tls_verify && <span className="inline-block border border-amber-800/60 text-amber-500 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider">TLS non vérifié</span>}
-                    {h.tls_verify && <span className="inline-block border border-emerald-800/60 text-emerald-400 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider">TLS vérifié</span>}
+                    <span className="inline-block border border-blue-800/60 text-blue-400 rounded px-1.5 py-0.5 text-xs font-mono font-medium">{h.type}</span>
+                    {!h.tls_verify && <span className="inline-block border border-amber-800/60 text-amber-500 rounded px-1.5 py-0.5 text-xs font-mono font-medium">TLS non vérifié</span>}
+                    {h.tls_verify && <span className="inline-block border border-emerald-800/60 text-emerald-400 rounded px-1.5 py-0.5 text-xs font-mono font-medium">TLS vérifié</span>}
                     {h.ca_present && (
                       <span className="inline-block border border-slate-700 text-slate-400 rounded px-1.5 py-0.5 text-[9px] font-mono tracking-wider"
                         title="Autorité de certification renseignée pour cet hyperviseur">

@@ -1051,13 +1051,13 @@ export default function App() {
               <IcoOsiris cls="w-8 h-6 text-blue-500" />
               <span className="text-lg font-black tracking-[0.22em] text-white uppercase select-none">Osiris</span>
             </div>
-            <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono text-slate-600 border-l border-slate-800 pl-5">
+            <div className="hidden sm:flex items-center gap-2 text-[11px] text-slate-600 border-l border-slate-800 pl-5">
               <span className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${error ? 'bg-red-500' : 'bg-emerald-500 animate-pulse osiris-live-dot'}`} />
               {error ? 'API hors ligne' : loading ? 'Connexion…' : 'Connecté'}
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-mono text-slate-700 hidden sm:block">{auth.email}</span>
+            <span className="text-xs text-slate-500 hidden sm:block">{auth.email}</span>
             <button
               onClick={() => { const next: Theme = theme === 'dark' ? 'light' : 'dark'; setTheme(next); applyTheme(next) }}
               className="osiris-action-btn"
@@ -1065,7 +1065,7 @@ export default function App() {
               {theme === 'dark' ? <IcoSun /> : <IcoMoon />}
             </button>
             <button onClick={() => setShowSettingsModal(true)} className="osiris-action-btn" title="Paramètres du compte"><IcoGear /></button>
-            <button onClick={() => setAuth(null)} className="osiris-btn-ghost text-xs">Deconnexion</button>
+            <button onClick={() => setAuth(null)} className="osiris-btn-ghost text-xs">Déconnexion</button>
           </div>
         </div>
         {/* ── Onglets ──────────────────────────────────────────────────── */}
@@ -1122,7 +1122,7 @@ export default function App() {
             {/* Utilisateurs */}
             {adminSubTab === 'users' && (
             <div className="osiris-table-wrap p-5 space-y-4">
-              <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Utilisateurs</h2>
+              <h2 className="text-sm font-semibold text-slate-500">Utilisateurs</h2>
               <ul className="space-y-1">
                 {users.map(u => (
                   <li key={u.id} className="flex items-center justify-between text-sm py-1 border-b border-slate-800/50">
@@ -1171,10 +1171,10 @@ export default function App() {
             {/* Images OS */}
             {adminSubTab === 'images' && (
             <div className="osiris-table-wrap p-5 space-y-4">
-              <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Images OS</h2>
+              <h2 className="text-sm font-semibold text-slate-500">Images OS</h2>
 
               <div className="space-y-2">
-                {images.length === 0 && <p className="text-slate-700 text-xs font-mono">Aucune image téléchargée</p>}
+                {images.length === 0 && <p className="text-slate-500 text-xs">Aucune image téléchargée</p>}
                 {images.map(img => {
                   const s = IMAGE_STATUS[img.status] ?? IMAGE_STATUS.queued
                   const inProgress = ['downloading', 'extracting'].includes(img.status)
@@ -1184,7 +1184,7 @@ export default function App() {
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="text-white text-sm font-medium truncate">{img.name}</span>
                           <span className={`osiris-os-badge osiris-os-badge--${img.os} flex-shrink-0`}>{img.os}</span>
-                          <span className={`inline-block border rounded px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider flex-shrink-0 ${s.badge}`}>
+                          <span className={`inline-block border rounded px-2 py-0.5 text-xs font-mono flex-shrink-0 ${s.badge} font-medium`}>
                             {s.label}{inProgress ? ` ${img.progress}%` : ''}
                           </span>
                         </div>
@@ -1254,7 +1254,7 @@ export default function App() {
         {/* ── Domaines AD (dans onglet Admin, section separee) ─────────────── */}
         {activeTab === 'admin' && auth.role === 'admin' && adminSubTab === 'domains' && (
           <div className="osiris-table-wrap p-5 space-y-3">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Domaines AD par organisation</h2>
+            <h2 className="text-sm font-semibold text-slate-500">Domaines AD par organisation</h2>
             <p className="text-[10px] text-slate-600">Configurez les credentials AD au niveau de l'organisation. Les profils peuvent utiliser ces configs au lieu de saisir le domaine manuellement.</p>
             {domainConfigs.length > 0 && (
               <div className="space-y-1">
@@ -1307,7 +1307,7 @@ export default function App() {
         {/* ── Tunnels VPN clients (dans onglet Admin, section separee) ──────── */}
         {activeTab === 'admin' && auth.role === 'admin' && adminSubTab === 'vpn' && (
           <div className="osiris-table-wrap p-5 space-y-3">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Tunnels VPN clients</h2>
+            <h2 className="text-sm font-semibold text-slate-500">Tunnels VPN clients</h2>
             <p className="text-[10px] text-slate-600">Un tunnel OpenVPN par client, à ouvrir le temps des déploiements : il se connecte avec un compte sur le pare-feu du client, et se referme seul à l'échéance ou quand plus aucune machine de l'organisation ne se déploie. OSIRIS route automatiquement les machines vers le bon domaine AD (DNS split-horizon + route classless).</p>
             {vpnTunnels.length > 0 && (
               <div className="space-y-1">
@@ -1436,7 +1436,7 @@ export default function App() {
             <div className="flex items-baseline gap-3">
               <h1 className="text-xl font-bold tracking-tight text-white">Parc de déploiement</h1>
               {!loading && !error && (
-                <span className="text-xs font-mono text-slate-600">
+                <span className="text-xs text-slate-600">
                   {filteredMachines.length !== machines.length
                     ? `${filteredMachines.length} / ${machines.length}`
                     : machines.length} machine{machines.length !== 1 ? 's' : ''}
@@ -1587,11 +1587,11 @@ export default function App() {
                     { label: "État",         key: 'status'   as const },
                     { label: "Actions", key: null },
                   ]).map(col => (
-                    <th key={col.label} className="osiris-table-sticky-th text-left px-4 py-3 text-[10px] font-semibold uppercase tracking-widest text-slate-600 whitespace-nowrap">
+                    <th key={col.label} className="osiris-table-sticky-th text-left px-4 py-3 text-xs font-semibold text-slate-400 whitespace-nowrap">
                       {col.key ? (
                         <button
                           onClick={() => toggleSort(col.key!)}
-                          className={`inline-flex items-center gap-1 uppercase tracking-widest transition-colors cursor-pointer hover:text-slate-300 ${sortKey === col.key ? 'text-slate-300' : ''}`}
+                          className={`inline-flex items-center gap-1 transition-colors cursor-pointer hover:text-slate-300 ${sortKey === col.key ? 'text-slate-300' : ''} font-medium`}
                           title={`Trier par ${col.label}`}
                         >
                           {col.label}
@@ -1601,7 +1601,7 @@ export default function App() {
                       {col.key === 'status' && (
                         <button
                           onClick={() => toggleSort('date')}
-                          className={`ml-3 inline-flex items-center gap-1 uppercase tracking-widest transition-colors cursor-pointer hover:text-slate-300 ${sortKey === 'date' ? 'text-slate-300' : ''}`}
+                          className={`ml-3 inline-flex items-center gap-1 transition-colors cursor-pointer hover:text-slate-300 ${sortKey === 'date' ? 'text-slate-300' : ''} font-medium`}
                           title="Trier par date de déploiement (plus récent d'abord)"
                         >
                           Date
@@ -1614,7 +1614,7 @@ export default function App() {
               </thead>
               <tbody>
                 {filteredMachines.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-16 text-center text-slate-700 font-mono text-xs">
+                  <tr><td colSpan={7} className="px-4 py-16 text-center text-slate-500 text-xs">
                     {machines.length === 0 ? 'Aucune machine enregistrée' : 'Aucun résultat pour cette recherche'}
                   </td></tr>
                 ) : sortedMachines.map((machine, i) => (
@@ -1648,7 +1648,7 @@ export default function App() {
                         {machine.os === 'windows' ? 'Windows' : machine.os === 'ubuntu' ? 'Ubuntu' : machine.os === 'debian' ? 'Debian' : machine.os}
                       </span>
                       {machine.proxmox_vm_id ? (
-                        <span className="ml-1 inline-block border border-purple-700/60 text-purple-400 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider" title={`VMID ${machine.proxmox_vm_id} · ${machine.proxmox_node}`}>VM</span>
+                        <span className="ml-1 inline-block border border-purple-700/60 text-purple-400 rounded px-1.5 py-0.5 text-xs font-mono font-medium" title={`VMID ${machine.proxmox_vm_id} · ${machine.proxmox_node}`}>VM</span>
                       ) : null}
                     </td>
                     <td className="px-4 py-2">
@@ -1794,7 +1794,7 @@ export default function App() {
                 (autre test en échec, déploiement bloqué…) ou si elle est redéployée.
               </p>
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Note (facultatif)</label>
+                <label className="block text-xs font-semibold text-slate-400">Note (facultatif)</label>
                 <input autoFocus className="osiris-input w-full" maxLength={2000}
                   placeholder="ex. WithSecure installé à la main"
                   value={noteAcquittement} onChange={e => setNoteAcquittement(e.target.value)} />
@@ -1865,7 +1865,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
         <div className="osiris-overlay">
           <div className="osiris-modal" style={{ maxWidth: '760px' }}>
             <div className="osiris-modal-header">
-              <h2 className="text-xs font-bold uppercase tracking-widest text-white">Nouvelle VM</h2>
+              <h2 className="text-sm font-semibold text-white">Nouvelle VM</h2>
               <button onClick={() => setShowVmCreate(false)} className="text-slate-600 hover:text-slate-300 cursor-pointer transition-colors p-1"><IcoX cls="w-4 h-4" /></button>
             </div>
             <CreationVm token={auth.token} hypervisors={hypervisors} profiles={profiles}
@@ -1881,7 +1881,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
         <div className="osiris-overlay" {...fermerSiClicDehors(closeModal)}>
           <div className="osiris-modal">
             <div className="osiris-modal-header">
-              <h2 className="text-xs font-bold uppercase tracking-widest text-white">
+              <h2 className="text-sm font-semibold text-white">
                 {editingMac ? 'Modifier la machine' : 'Nouvel enregistrement iPXE'}
               </h2>
               <button onClick={closeModal} className="text-slate-600 hover:text-slate-300 cursor-pointer transition-colors p-1"><IcoX cls="w-4 h-4" /></button>
@@ -1895,7 +1895,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                 <p className="text-xs text-amber-400">Saisie précédente reprise : elle avait été gardée à la fermeture.</p>
               )}
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                <label className="block text-xs font-semibold text-slate-400">
                   Adresse MAC du PC {editingMac && <span className="text-slate-700 normal-case">(non modifiable)</span>}
                 </label>
                 <input required type="text" placeholder="00:11:22:AA:BB:CC"
@@ -1912,7 +1912,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                 )}
               </div>
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                <label className="block text-xs font-semibold text-slate-400">
                   Adresse MAC de l'adaptateur <span className="text-slate-700 normal-case">(facultatif)</span>
                 </label>
                 <input type="text" placeholder="00:E0:4C:68:06:36"
@@ -1925,7 +1925,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                 </p>
               </div>
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                <label className="block text-xs font-semibold text-slate-400">
                   Numéro de série <span className="text-slate-700 normal-case">(recommandé)</span>
                 </label>
                 <input type="text" placeholder="5CD1234ABC"
@@ -1939,13 +1939,13 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Nom d'hôte</label>
+                  <label className="block text-xs font-semibold text-slate-400">Nom d'hôte</label>
                   <input required type="text" placeholder="PC-PROD-01"
                     value={formData.hostname} onChange={(e) => setFormData({ ...formData, hostname: e.target.value })}
                     className="osiris-input font-mono" />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">OS cible</label>
+                  <label className="block text-xs font-semibold text-slate-400">OS cible</label>
                   <select value={formData.os} onChange={(e) => setFormData({ ...formData, os: e.target.value, ou: '' })} className="osiris-input">
                     <option value="windows">Windows</option>
                     <option value="ubuntu">Ubuntu</option>
@@ -1954,7 +1954,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                 </div>
               </div>
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                <label className="block text-xs font-semibold text-slate-400">
                   Profil de déploiement
                 </label>
                 <select value={formData.profile_id ?? ''} onChange={(e) => setFormData({ ...formData, profile_id: e.target.value ? Number(e.target.value) : null })} className="osiris-input">
@@ -1965,13 +1965,13 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Client <span className="text-slate-700 normal-case font-normal">(optionnel)</span></label>
+                  <label className="block text-xs font-semibold text-slate-400">Client <span className="text-slate-700 normal-case font-normal">(optionnel)</span></label>
                   <input type="text" placeholder="Acme Corp."
                     value={formData.client} onChange={(e) => setFormData({ ...formData, client: e.target.value })}
                     className="osiris-input" />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Organisation</label>
+                  <label className="block text-xs font-semibold text-slate-400">Organisation</label>
                   <select value={formData.organization_id ?? ''} onChange={(e) => setFormData({ ...formData, organization_id: e.target.value ? Number(e.target.value) : null })} className="osiris-input">
                     <option value="">— Sans organisation —</option>
                     {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
@@ -1980,7 +1980,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
               </div>
               {formData.os === 'windows' && (
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Chemin OU Active Directory <span className="text-slate-700 normal-case font-normal">(optionnel — uniquement si jonction AD)</span></label>
+                  <label className="block text-xs font-semibold text-slate-400">Chemin OU Active Directory <span className="text-slate-700 normal-case font-normal">(optionnel — uniquement si jonction AD)</span></label>
                   <input type="text" placeholder="OU=Workstations,DC=acme,DC=local (vide = conteneur par défaut)"
                     value={formData.ou} onChange={(e) => setFormData({ ...formData, ou: e.target.value })}
                     className="osiris-input font-mono text-xs" />
@@ -1988,7 +1988,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
               )}
               {formData.os === 'windows' && (
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                  <label className="block text-xs font-semibold text-slate-400">
                     Pack de drivers
                     <span className="ml-1 text-slate-700 normal-case font-normal">(optionnel — laisser sur automatique dans la plupart des cas)</span>
                   </label>
@@ -2007,7 +2007,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                   Envoyé seulement s'il a changé (PATCH des seuls champs modifiés). */}
               {editingMac && formData.hypervisor_id != null && (
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">
+                  <label className="block text-xs font-semibold text-slate-400">
                     Adressage déclaré de la VM
                   </label>
                   <input type="text" placeholder="Adresse/préfixe (ex : 192.0.2.60/24) — vide = DHCP"
@@ -2082,7 +2082,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
         <div className="osiris-overlay">
           <div className="osiris-modal osiris-modal--danger">
             <div className="osiris-modal-header" style={{ borderBottomColor: 'rgba(185,28,28,0.25)' }}>
-              <h2 className="text-xs font-bold uppercase tracking-widest text-red-400">Confirmer la suppression</h2>
+              <h2 className="text-sm font-semibold text-red-400">Confirmer la suppression</h2>
             </div>
             <div className="p-6 space-y-5">
               <p className="text-sm text-slate-400">
@@ -2125,7 +2125,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
             <div className="osiris-modal-header" style={{ borderBottomColor: 'rgba(180,100,0,0.25)' }}>
               <div className="flex items-center gap-2.5">
                 <span className="inline-block w-2 h-2 bg-amber-500 rounded-full animate-pulse flex-shrink-0" />
-                <h2 className="text-xs font-bold uppercase tracking-widest text-amber-400">Mot de passe — noter maintenant</h2>
+                <h2 className="text-sm font-semibold text-amber-400">Mot de passe — noter maintenant</h2>
               </div>
             </div>
             <div className="p-6 space-y-5">
@@ -2134,11 +2134,11 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                 Ce mot de passe ne sera <span className="text-amber-500 font-semibold">jamais réaffiché</span>. C'est le seul accès local à cette machine.
               </p>
               <div className="osiris-password-box">
-                <p className="text-[10px] font-mono uppercase tracking-widest text-slate-700 mb-2">mot de passe</p>
+                <p className="text-xs font-mono text-slate-400 mb-2 font-medium">mot de passe</p>
                 <p className="font-mono text-amber-300 text-base break-all select-all cursor-text leading-relaxed">{oneTimePassword.password}</p>
               </div>
               <button onClick={() => { setOneTimePassword(null); fetchAll(auth.token, selectedOrg) }}
-                className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs rounded transition-colors cursor-pointer tracking-widest uppercase">
+                className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs rounded transition-colors cursor-pointer">
                 J'ai noté ce mot de passe
               </button>
             </div>

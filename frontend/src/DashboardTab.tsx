@@ -63,11 +63,11 @@ function LiveActivityStream({ events }: { events: LiveEvent[] }) {
     <div className="bg-slate-900 border border-slate-800/60 rounded flex flex-col h-full min-h-[320px]">
       <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-800/60">
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse osiris-live-dot flex-shrink-0" />
-        <h3 className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Activité en direct</h3>
+        <h3 className="text-xs font-semibold text-slate-500">Activité en direct</h3>
       </div>
       <div className="flex-1 overflow-y-auto max-h-[520px] divide-y divide-slate-800/40">
         {events.length === 0 ? (
-          <p className="text-slate-700 font-mono text-xs p-4">En attente d'activité…</p>
+          <p className="text-slate-500 text-xs p-4">En attente d'activité…</p>
         ) : (
           events.map(ev => (
             <div key={ev.id} className="osiris-feed-item flex items-start gap-2.5 px-4 py-2.5">
@@ -83,7 +83,7 @@ function LiveActivityStream({ events }: { events: LiveEvent[] }) {
                     ? (ev.success ? 'capture terminée avec succès' : 'échec de la capture')
                     : (STATUS_LABEL[ev.status ?? ''] ?? ev.status)}
                 </p>
-                <p className="text-[10px] font-mono text-slate-700 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5">
                   {new Date(ev.timestamp).toLocaleTimeString('fr-FR')}
                 </p>
               </div>
@@ -114,7 +114,7 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
   return (
     <div className="max-w-7xl mx-auto px-6 py-6 space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Tableau de bord</h2>
+        <h2 className="text-sm font-semibold text-slate-500">Tableau de bord</h2>
         <button onClick={() => { setDashboardLoading(true); fetchDashboard() }} className="osiris-btn text-xs">
           {dashboardLoading ? 'Chargement...' : <><IcoRefresh cls="w-3 h-3 inline" /> Rafraichir</>}
         </button>
@@ -122,7 +122,7 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
       {dashboardLoading ? (
         <SkeletonStatCards />
       ) : !dashboard || dashboard.total_machines === 0 ? (
-        <p className="text-slate-700 font-mono text-xs">Aucune machine enregistrée pour l'instant.</p>
+        <p className="text-slate-500 text-xs">Aucune machine enregistrée pour l'instant.</p>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           {/* ── Colonne principale (2/3) : stats, alertes, répartition ──────── */}
@@ -134,7 +134,7 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
                 return (
                   <div key={s} className="bg-slate-900 border border-slate-800/60 rounded p-4 text-center">
                     <p className={`text-3xl font-bold tabular-nums ${colors[s]}`}><CountUp value={dashboard.status_counts[s] ?? 0} /></p>
-                    <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-widest">{libelleStatutPluriel(s)}</p>
+                    <p className="text-xs text-slate-500 mt-1 font-medium">{libelleStatutPluriel(s)}</p>
                   </div>
                 )
               })}
@@ -143,7 +143,7 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
             {/* Alertes */}
             {dashboard.alerts.length > 0 && (
               <div className="space-y-1">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Alertes</p>
+                <p className="text-xs text-slate-400 font-medium">Alertes</p>
                 {dashboard.alerts.map((a, i) => (
                   <div key={i} className={`text-xs p-2 rounded border font-mono ${a.type === 'stuck_deploying' ? 'border-amber-800/50 bg-amber-950/30 text-amber-400' : 'border-red-800/50 bg-red-950/30 text-red-400'}`}>
                     {a.type === 'stuck_deploying' ? `En cours depuis plus de 30 min` : `Échec récent`} - <strong>{a.hostname}</strong> ({a.mac})
@@ -155,7 +155,7 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
             {/* Stats par org */}
             {dashboard.org_stats.length > 0 && (
               <div className="space-y-2">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Par organisation</p>
+                <p className="text-xs text-slate-400 font-medium">Par organisation</p>
                 {dashboard.org_stats.slice().sort((a, b) => b.total - a.total).map((o) => (
                   <div key={o.org_id} className="bg-slate-900 border border-slate-800/60 rounded p-3 flex items-center gap-4">
                     <span className="text-slate-300 text-sm font-medium w-40 truncate">{o.org_name}</span>
@@ -166,7 +166,7 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
                         return pct > 0 ? <div key={s} className={`${colors[s]} rounded`} style={{ width: `${pct}%` }} title={`${s}: ${o[s]}`} /> : null
                       })}
                     </div>
-                    <span className="text-slate-600 text-[10px] font-mono w-16 text-right">{o.total} machine{o.total > 1 ? 's' : ''}</span>
+                    <span className="text-slate-600 text-xs w-16 text-right">{o.total} machine{o.total > 1 ? 's' : ''}</span>
                   </div>
                 ))}
               </div>
@@ -175,7 +175,7 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
             {/* Derniers deploiements */}
             {dashboard.recent_deployments.length > 0 && (
               <div className="space-y-1">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Déploiements récents</p>
+                <p className="text-xs text-slate-400 font-medium">Déploiements récents</p>
                 <div className="border border-slate-800/60 rounded overflow-hidden">
                   {dashboard.recent_deployments.map((e, i) => (
                     <div key={i} className={`flex items-center gap-3 px-3 py-2 text-xs font-mono ${i % 2 === 0 ? 'bg-slate-900/40' : ''}`}>

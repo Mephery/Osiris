@@ -73,7 +73,7 @@ export function AdressageVm({ machine, token, ecart, onModifie }: {
 
   return (
     <form onSubmit={enregistrer} className="border border-slate-700 rounded p-3 space-y-2">
-      <p className="text-[9px] uppercase tracking-widest text-slate-500">Adressage déclaré</p>
+      <p className="text-xs text-slate-500 font-medium">Adressage déclaré</p>
       <p className="text-[11px] text-amber-400/90 leading-relaxed">
         Met à jour la fiche OSIRIS seulement : la VM n'est pas modifiée, ni maintenant ni au redéploiement
         (son adresse ne lui est donnée qu'à la création). Pour changer l'adresse de la VM, faites-le dans la VM,

@@ -87,7 +87,7 @@ export function CaptureTab({ token, machines, refreshSignal }: { token: string; 
   return (
     <div className="osiris-table-wrap overflow-x-auto">
       <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800/80">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Capture d'une Golden Image</h2>
+        <h2 className="text-sm font-semibold text-slate-500">Capture d'une Golden Image</h2>
         <button onClick={fetchCaptures} className="osiris-btn-ghost text-[10px]">
           <IcoRefresh cls="w-3 h-3 inline" /> Rafraîchir
         </button>
@@ -95,7 +95,7 @@ export function CaptureTab({ token, machines, refreshSignal }: { token: string; 
 
       {/* ── Guide pas-à-pas ── */}
       <div className="px-5 py-4 border-b border-slate-800/60 space-y-5">
-        <p className="text-xs text-slate-500 font-mono">
+        <p className="text-xs text-slate-500">
           Suivez les étapes dans l'ordre. La machine de référence doit être sur le même réseau qu'OSIRIS.
         </p>
 
@@ -219,7 +219,7 @@ export function CaptureTab({ token, machines, refreshSignal }: { token: string; 
         <table className="w-full text-sm">
           <thead><tr className="border-b border-slate-800/60">
             {['MAC', 'Fichier WIM', 'Statut', 'Enregistré le', 'Action'].map(h => (
-              <th key={h} className="text-left px-4 py-2.5 text-[10px] font-semibold uppercase tracking-widest text-slate-600">{h}</th>
+              <th key={h} className="text-left px-4 py-2.5 text-xs font-semibold text-slate-400">{h}</th>
             ))}
           </tr></thead>
           <tbody>

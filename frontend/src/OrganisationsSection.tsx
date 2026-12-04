@@ -79,7 +79,7 @@ export function OrganisationsSection({ token, orgs, onChange }: {
       .finally(() => setEnvoi(false))
   }
 
-  const titre = 'text-xs font-bold uppercase tracking-widest text-slate-500'
+  const titre = 'text-sm font-semibold text-slate-300'
   const etiquette = 'block text-[10px] text-slate-500 space-y-0.5'
 
   return (
@@ -92,7 +92,7 @@ export function OrganisationsSection({ token, orgs, onChange }: {
           {orgs.map(o => enEdition === o.id && brouillon ? (
             <li key={o.id} className="border border-blue-500/40 rounded p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-widest text-blue-300">Modification</span>
+                <span className="text-xs font-semibold text-blue-300">Modification</span>
                 <span className="font-mono text-[10px] text-slate-600" title="Identifiant fixe, non modifiable">{o.slug}</span>
               </div>
               <label className={etiquette}>Nom

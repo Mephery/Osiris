@@ -59,7 +59,7 @@ export function CatalogueApplications({ apps, token, onChange, onPatch, onDelete
   return (
     <div className="osiris-table-wrap p-5 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500 mr-2">
+        <h2 className="text-sm font-semibold text-slate-500 mr-2">
           Applications <span className="text-slate-700 normal-case tracking-normal font-mono">{visibles.length}/{apps.length}</span>
         </h2>
         <input placeholder="Rechercher (nom, ID winget, fichier, paquet)…" value={recherche}
@@ -97,11 +97,11 @@ export function CatalogueApplications({ apps, token, onChange, onPatch, onDelete
         </form>
       )}
 
-      {groupes.length === 0 && <p className="text-slate-600 text-xs font-mono py-6 text-center">Aucune application ne correspond.</p>}
+      {groupes.length === 0 && <p className="text-slate-600 text-xs py-6 text-center">Aucune application ne correspond.</p>}
 
       {groupes.map(g => (
         <section key={g.categorie}>
-          <h3 className="text-[10px] font-semibold uppercase tracking-widest text-slate-600 border-b border-slate-800 pb-1 mb-1">
+          <h3 className="text-xs font-semibold text-slate-400 border-b border-slate-800 pb-1 mb-1">
             {libelleCategorie(g.categorie)} <span className="text-slate-700">· {g.apps.length}</span>
           </h3>
           <ul>

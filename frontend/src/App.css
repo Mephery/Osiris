@@ -297,11 +297,11 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 0.7rem;
-    font-family: monospace;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    /* « windows » ou « Windows » selon l'écran : toujours « Windows » (tour UX T1,
+       plus de capitales monospace). */
+    text-transform: capitalize;
   }
   .osiris-os-badge::before {
     content: '';

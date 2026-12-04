@@ -12,7 +12,7 @@ export function CopyBlock({ label, code }: { label: string; code: string }) {
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between">
-        <span className="text-[9px] uppercase tracking-widest text-slate-600">{label}</span>
+        <span className="text-xs text-slate-400 font-medium">{label}</span>
         <button onClick={copy} className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors cursor-pointer">
           {copied ? 'Copié !' : 'Copier'}
         </button>
@@ -75,30 +75,30 @@ curl -X POST \\
       </div>
 
       <div className="space-y-3">
-        <p className="text-[9px] uppercase tracking-widest text-slate-600 font-semibold">Lecture - lister les machines</p>
+        <p className="text-xs text-slate-400 font-semibold">Lecture - lister les machines</p>
         <CopyBlock label="curl / bash" code={curlExample} />
         <CopyBlock label="PowerShell (RMM, ConnectWise, N-central)" code={psExample} />
         <CopyBlock label="Python (script interne, Zabbix, Make)" code={pythonExample} />
       </div>
 
       <div className="space-y-3 pt-2 border-t border-slate-800/40">
-        <p className="text-[9px] uppercase tracking-widest text-slate-600 font-semibold">Création : pré-enregistrer une machine (GLPI, Jira, ticketing)</p>
+        <p className="text-xs text-slate-400 font-semibold">Création : pré-enregistrer une machine (GLPI, Jira, ticketing)</p>
         <p className="text-[10px] text-slate-600">Si la machine existe déjà, aucune erreur : retour 200 avec les données existantes.</p>
         <CopyBlock label="Requete HTTP (GLPI webhook, Jira automation)" code={webhookInExample} />
       </div>
 
       <div className="space-y-3 pt-2 border-t border-slate-800/40">
-        <p className="text-[9px] uppercase tracking-widest text-slate-600 font-semibold">Redeploiement - depuis un RMM ou un script</p>
+        <p className="text-xs text-slate-400 font-semibold">Redeploiement - depuis un RMM ou un script</p>
         <CopyBlock label="curl" code={redeployExample} />
       </div>
 
       <div className="space-y-3 pt-2 border-t border-slate-800/40">
-        <p className="text-[9px] uppercase tracking-widest text-slate-600 font-semibold">Grafana - Infinity Datasource</p>
+        <p className="text-xs text-slate-400 font-semibold">Grafana - Infinity Datasource</p>
         <CopyBlock label="Configuration Infinity Datasource" code={grafanaExample} />
       </div>
 
       <div className="pt-2 border-t border-slate-800/40 space-y-1">
-        <p className="text-[9px] uppercase tracking-widest text-slate-600 font-semibold">Make / Zapier / n8n - webhook sortant</p>
+        <p className="text-xs text-slate-400 font-semibold">Make / Zapier / n8n - webhook sortant</p>
         <p className="text-[10px] text-slate-500">
           Dans Administration &gt; Organisations, collez l'URL Make/Zapier/n8n dans le champ "Webhook URL".
           OSIRIS envoie automatiquement un JSON structure a chaque changement de statut :
@@ -107,7 +107,7 @@ curl -X POST \\
       </div>
 
       <div className="pt-2 border-t border-slate-800/40 space-y-1">
-        <p className="text-[9px] uppercase tracking-widest text-slate-600 font-semibold">Snipe-IT / Lansweeper - export inventaire</p>
+        <p className="text-xs text-slate-400 font-semibold">Snipe-IT / Lansweeper - export inventaire</p>
         <p className="text-[10px] text-slate-500">
           Endpoint CSV : <code className="text-slate-400">{apiUrl}/machines/export</code><br/>
           Contient : MAC, hostname, client, OS, profil, statut, modèle, RAM, numéro de série, utilisateur, notes.

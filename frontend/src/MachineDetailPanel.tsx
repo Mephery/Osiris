@@ -252,7 +252,7 @@ export function MachineDetailPanel({
             <dl className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5">
               <Info libelle="Adresse IP">
             {adresse === null ? (
-                  <p className="text-[10px] font-mono text-slate-700">Lecture…</p>
+                  <p className="text-xs text-slate-500">Lecture…</p>
                 ) : (() => {
                   const prov = provenanceAdresse(adresse)
                   const ssh = commandeSsh(adresse)
@@ -265,7 +265,7 @@ export function MachineDetailPanel({
                             {adresse.ip}
                           </button>
                         )}
-                        <span className={`text-[10px] font-mono ${prov.sure ? 'text-green-400' : 'text-amber-500'}`}>
+                        <span className={`text-xs ${prov.sure ? 'text-green-400' : 'text-amber-500'}`}>
                           {prov.sure ? '●' : '○'} {prov.texte}
                         </span>
                       </div>
@@ -352,13 +352,13 @@ export function MachineDetailPanel({
                     <button onClick={onFetchLapsPassword} className="osiris-btn text-[10px] px-2 py-1">Afficher le mot de passe</button>
                   )}
                   {machine.laps_rotated_at && (
-                    <p className="text-[10px] font-mono text-slate-600">
+                    <p className="text-xs text-slate-600">
                       Dernière rotation : {new Date(machine.laps_rotated_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
                     </p>
                   )}
                 </div>
               ) : (
-                <span className="text-[10px] font-mono text-slate-700">
+                <span className="text-xs text-slate-500">
                   {machine.os === 'windows'
                     ? 'Aucun mot de passe LAPS enregistré'
                     : 'Aucun mot de passe root enregistré'}
@@ -396,7 +396,7 @@ export function MachineDetailPanel({
                   <button onClick={onFetchBitlockerKey} className="osiris-btn text-[10px] px-2 py-1">Afficher les clés</button>
                 )
               ) : (
-                <span className="text-[10px] font-mono text-slate-700">Aucune clé enregistrée</span>
+                <span className="text-xs text-slate-500">Aucune clé enregistrée</span>
               )}
             </div>
           )}
@@ -407,7 +407,7 @@ export function MachineDetailPanel({
               <p className="text-xs font-semibold text-slate-400 mb-1.5">Compte de la VM</p>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-mono text-white">{machine.compte_vm.nom}</span>
-                <span className="text-[10px] font-mono text-slate-500">{machine.compte_vm.sudo ? 'avec sudo' : 'sans sudo'} · recréé à chaque redéploiement</span>
+                <span className="text-xs text-slate-500">{machine.compte_vm.sudo ? 'avec sudo' : 'sans sudo'} · recréé à chaque redéploiement</span>
                 <button onClick={() => retirerCompte(machine.compte_vm!.nom)}
                   className="osiris-btn text-[10px] px-2 py-0.5"
                   title="Le compte reste sur la VM : la fiche cesse seulement de le recréer. À faire quand il a été supprimé ou remplacé à la main.">
@@ -425,7 +425,7 @@ export function MachineDetailPanel({
                 <button onClick={vm.onRefreshStatus} className="osiris-action-btn" title={vm.powerState ? `VM ${vm.powerState.status} · CPU ${vm.powerState.cpu}% · RAM ${vm.powerState.mem_mb} Mo` : 'Voir statut VM'}>
                   <span className={`inline-block w-2 h-2 rounded-full ${!vm.powerState ? 'bg-slate-600' : vm.powerState.status === 'running' ? 'bg-green-500' : 'bg-red-500'}`} />
                 </button>
-                <span className="text-[10px] font-mono text-slate-500">
+                <span className="text-xs text-slate-500">
                   {vm.powerState ? `${vm.powerState.status} · CPU ${vm.powerState.cpu}% · RAM ${vm.powerState.mem_mb} Mo` : 'Statut inconnu'}
                 </span>
                 {vm.powerState?.status === 'running' ? (<>
@@ -445,9 +445,9 @@ export function MachineDetailPanel({
               <div className="mt-3 pt-3 border-t border-slate-800/40 space-y-2">
                 <p className="text-xs font-semibold text-slate-400 flex items-center gap-1.5"><IcoCamera cls="w-3 h-3" /> Snapshots</p>
                 {vm.snapshotsLoading ? (
-                  <p className="text-[10px] font-mono text-slate-600">Chargement…</p>
+                  <p className="text-xs text-slate-600">Chargement…</p>
                 ) : vm.snapshots.filter(s => s.name !== 'current').length === 0 ? (
-                  <p className="text-[10px] font-mono text-slate-700">Aucun snapshot</p>
+                  <p className="text-xs text-slate-500">Aucun snapshot</p>
                 ) : (
                   <div className="space-y-1">
                     {vm.snapshots.filter(s => s.name !== 'current').map(snap => (
@@ -496,7 +496,7 @@ export function MachineDetailPanel({
                   {machine.status === 'deploying' && <span className="osiris-terminal-cursor" />}
                 </pre>
               ) : (
-                <p className="text-[10px] font-mono text-slate-700">Aucune ligne pour le déploiement en cours</p>
+                <p className="text-xs text-slate-500">Aucune ligne pour le déploiement en cours</p>
               )}
             </div>
           </details>
@@ -505,7 +505,7 @@ export function MachineDetailPanel({
             <summary>Historique des déploiements{history.length ? ` (${history.length})` : ''}</summary>
             <div className="mt-2">
             {history.length === 0 ? (
-                <p className="text-[10px] font-mono text-slate-700">Aucun événement enregistré</p>
+                <p className="text-xs text-slate-500">Aucun événement enregistré</p>
               ) : (
                 <div className="space-y-px">
                   {history.map(ev => {
@@ -516,7 +516,7 @@ export function MachineDetailPanel({
                     const d = new Date(ev.timestamp)
                     const fmt = d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
                     return (
-                      <div key={ev.id} className="flex items-center gap-3 text-[10px] font-mono py-0.5">
+                      <div key={ev.id} className="flex items-center gap-3 text-xs py-0.5">
                         <span className="text-slate-600 shrink-0">{fmt}</span>
                         <span className={`font-bold w-20 shrink-0 ${colors[ev.status] ?? 'text-slate-400'}`}>{libelleStatut(ev.status)}</span>
                         <span className="text-slate-500 shrink-0">{ev.os || '-'}</span>
@@ -554,7 +554,7 @@ function NotesField({ initial, onSave }: { initial: string; onSave: (notes: stri
         placeholder="Notes libres sur cette machine..."
         defaultValue={initial}
         onChange={e => { valueRef.current = e.target.value }}
-        className="osiris-input text-[10px] font-mono flex-1 resize-none"
+        className="osiris-input text-xs flex-1 resize-none"
       />
       <button onClick={() => onSave(valueRef.current)} className="osiris-btn text-[10px] px-3 self-start">Sauvegarder</button>
     </div>

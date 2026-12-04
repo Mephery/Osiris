@@ -80,7 +80,7 @@ export function SitesSection({ token }: { token: string }) {
       .catch(() => toast.error('Copie impossible : sélectionner le texte à la main'))
   }
 
-  const titre = 'text-xs font-bold uppercase tracking-widest text-slate-500'
+  const titre = 'text-sm font-semibold text-slate-300'
 
   return (
     <div className="space-y-4 max-w-4xl">

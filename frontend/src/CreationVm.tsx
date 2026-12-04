@@ -295,7 +295,7 @@ export function CreationVm({ token, hypervisors, profiles, organizations, select
       : `« ${reseauChoisi.iface} » est un réseau de l'hyperviseur (stockage, sauvegarde, gestion) : une VM y est rarement à sa place.`),
   ].filter((a): a is string => Boolean(a))
 
-  const titre = 'text-[10px] font-semibold uppercase tracking-widest text-slate-500'
+  const titre = 'text-xs font-semibold text-slate-400'
   // Sans la colonne « LVM » sur un gabarit LVM : chaque volume y est un LV
   const grilleDisques = lvm ? 'grid-cols-[4.5rem_1fr_7rem_4.5rem_1.5rem]' : 'grid-cols-[4.5rem_1fr_7rem_3.5rem_4.5rem_1.5rem]'
   const aide  = 'text-[10px] text-slate-600'

@@ -45,7 +45,7 @@ export function LoginPage({ onLogin, onTotpRequired }: { onLogin: (auth: AuthSta
 
         <div className="osiris-modal">
           <div className="osiris-modal-header">
-            <h2 className="text-xs font-bold uppercase tracking-widest text-white">Connexion</h2>
+            <h2 className="text-sm font-semibold text-white">Connexion</h2>
           </div>
           <form onSubmit={handleSubmit} className="p-6 space-y-4">
             {error && (
@@ -54,13 +54,13 @@ export function LoginPage({ onLogin, onTotpRequired }: { onLogin: (auth: AuthSta
               </div>
             )}
             <div className="space-y-1.5">
-              <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Email</label>
+              <label className="block text-xs font-semibold text-slate-400">Email</label>
               <input required type="email" placeholder="admin@osiris.local"
                 value={email} onChange={(e) => setEmail(e.target.value)}
                 className="osiris-input" autoFocus />
             </div>
             <div className="space-y-1.5">
-              <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Mot de passe</label>
+              <label className="block text-xs font-semibold text-slate-400">Mot de passe</label>
               <input required type="password" placeholder="••••••••"
                 value={password} onChange={(e) => setPassword(e.target.value)}
                 className="osiris-input" />

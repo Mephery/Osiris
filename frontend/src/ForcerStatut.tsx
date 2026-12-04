@@ -54,7 +54,7 @@ export function ForcerStatut({ machine, token, onForce }: {
 
   return (
     <div className="border border-amber-800/60 rounded p-3 space-y-2">
-      <p className="text-[9px] uppercase tracking-widest text-amber-500">Forcer le statut</p>
+      <p className="text-xs text-amber-500 font-medium">Forcer le statut</p>
       <p className="text-[11px] text-slate-400 leading-relaxed">
         Pour une fiche que plus aucune machine ne mettra à jour. Pour réinstaller, utilisez plutôt
         <span className="text-white"> Redéployer</span>.

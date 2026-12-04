@@ -122,7 +122,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
     <div className="osiris-overlay" {...fermerSiClicDehors(onClose)}>
       <div className="osiris-modal" style={{ maxWidth: '480px' }}>
         <div className="osiris-modal-header">
-          <h2 className="text-xs font-bold uppercase tracking-widest text-white">Paramètres du compte</h2>
+          <h2 className="text-sm font-semibold text-white">Paramètres du compte</h2>
           <button onClick={onClose} className="text-slate-600 hover:text-slate-300 cursor-pointer transition-colors p-1"><IcoX cls="w-4 h-4" /></button>
         </div>
         {/* Sous-onglets */}
@@ -153,15 +153,15 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
             <form onSubmit={handlePasswordChange} className="p-6 space-y-4">
               {pwError && <div className="border-l-2 border-red-700 pl-3 py-1"><p className="text-red-400 text-xs font-mono">{pwError}</p></div>}
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Mot de passe actuel</label>
+                <label className="block text-xs font-semibold text-slate-400">Mot de passe actuel</label>
                 <input required type="password" placeholder="..." value={pwCurrent} onChange={e => setPwCurrent(e.target.value)} className="osiris-input" autoFocus />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Nouveau mot de passe</label>
+                <label className="block text-xs font-semibold text-slate-400">Nouveau mot de passe</label>
                 <input required type="password" placeholder="8 caracteres minimum" value={pwNew} onChange={e => setPwNew(e.target.value)} className="osiris-input" />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Confirmer</label>
+                <label className="block text-xs font-semibold text-slate-400">Confirmer</label>
                 <input required type="password" placeholder="..." value={pwConfirm} onChange={e => setPwConfirm(e.target.value)} className="osiris-input" />
               </div>
               <div className="flex justify-end gap-3 pt-2">
@@ -211,7 +211,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
 
             {/* Creer une nouvelle cle */}
             <div className="pt-2 border-t border-slate-800/40 space-y-2">
-              <p className="text-[9px] uppercase tracking-widest text-slate-600">Nouvelle clé</p>
+              <p className="text-xs text-slate-400 font-medium">Nouvelle clé</p>
               <div className="flex gap-2">
                 <input placeholder="Nom (ex: ConnectWise, Grafana, Script backup)" value={newKeyName} onChange={e => setNewKeyName(e.target.value)} onKeyDown={e => e.key === 'Enter' && createApiKey()} className="osiris-input text-xs flex-1" autoFocus />
                 <button onClick={createApiKey} disabled={!newKeyName.trim()} className="osiris-btn text-xs shrink-0">Générer</button>
@@ -255,7 +255,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
                 </div>
                 <p className="text-[10px] text-slate-700 font-mono break-all">Secret manuel : {totpSetup.secret}</p>
                 <div className="space-y-1.5">
-                  <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Code de confirmation</label>
+                  <label className="block text-xs font-semibold text-slate-400">Code de confirmation</label>
                   <div className="flex gap-2">
                     <input maxLength={6} placeholder="000000" value={totpCode} onChange={e => setTotpCode(e.target.value.replace(/\D/g, ''))} onKeyDown={e => e.key === 'Enter' && confirmTotpEnable()} className="osiris-input text-center text-lg tracking-widest font-mono flex-1" autoFocus />
                     <button onClick={confirmTotpEnable} className="osiris-btn">Activer</button>
