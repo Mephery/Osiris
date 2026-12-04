@@ -1439,6 +1439,11 @@ try {
     Add-SmokeTest "Inventaire GLPI" $false "agent absent"
 }
 {% endif %}
+# Administrateur local de secours (etape LAPS). Son echec ne bloque rien sur le
+# moment, mais laisse un poste sans aucun mot de passe d'admin local connu
+# d'OSIRIS, et osiris-admin y reste. Sans ce controle, le poste sortait « ok »
+# et l'echec ne se lisait que dans le journal.
+Add-SmokeTest "Administrateur local (LAPS)" $script:localAdminReady $(if ($script:localAdminReady) { "mot de passe connu d'OSIRIS" } else { "echec : aucun admin local connu d'OSIRIS, osiris-admin conserve" })
 $script:smokeKo = @($smokeTests | Where-Object { -not $_.ok }).Count
 # Envoi du rapport a OSIRIS
 try {
@@ -1635,7 +1640,10 @@ if ($script:localAdminReady -or $script:redemarrageRequis) {
 # n'etait jamais vu (PCWS116). Le PC s'arrete sur la saisie du PIN BitLocker,
 # qui parle d'elle-meme ; la verification se fait dans OSIRIS (journal,
 # controles). osiris-admin est supprime au demarrage suivant.
-Write-Log "Deploiement termine - redemarrage final (le PIN BitLocker sera demande, osiris-admin supprime au demarrage)..."
+# Le sort d'osiris-admin suit l'etape LAPS : annoncer sa suppression quand il
+# est conserve contredisait la ligne juste au-dessus du journal.
+$sortAdmin = if ($script:localAdminReady) { "osiris-admin supprime au demarrage" } else { "osiris-admin CONSERVE : LAPS en echec" }
+Write-Log "Deploiement termine - redemarrage final (le PIN BitLocker sera demande, $sortAdmin)..."
 Start-Sleep -Seconds 10   # laisse lire l'ecran de fin
 Restart-Computer -Force
 {% else %}
