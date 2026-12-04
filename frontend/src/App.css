@@ -235,8 +235,10 @@ body {
 
   /* ─── Variante danger pour la modale ────────────────────────────────────── */
   .osiris-modal--danger { border-color: rgba(185, 28, 28, 0.3); }
-  .osiris-btn--danger   { background: var(--danger); }
-  .osiris-btn--danger:hover { background: var(--danger-hover); }
+  /* Double classe : .osiris-btn, écrite PLUS BAS, l'emportait à précision égale
+     et peignait en bleu tous les boutons destructeurs (« Supprimer », 04/12). */
+  .osiris-btn.osiris-btn--danger   { background: var(--danger); }
+  .osiris-btn.osiris-btn--danger:hover { background: var(--danger-hover); }
 
   /* ─── Badges OS ──────────────────────────────────────────────────────────── */
   .osiris-os-badge {
