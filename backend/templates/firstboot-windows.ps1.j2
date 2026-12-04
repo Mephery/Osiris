@@ -212,6 +212,18 @@ public static class Clavier {
     [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
     [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string m);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint f, UIntPtr x);
+    // Processus de la fenetre au premier plan (0 si aucune).
+    public static uint ProcessusAuPremierPlan() {
+        uint p = 0; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p;
+    }
+    // Echap seul : ferme le menu Demarrer sans droit de premier plan. Le crochet
+    // ne le bloque pas (il ne retient Echap qu'avec Alt ou Ctrl).
+    public static void Echap() {
+        keybd_event(0x1B, 0, 0, UIntPtr.Zero); keybd_event(0x1B, 0, 2, UIntPtr.Zero);
+    }
     public static bool Bloquer() {
         if (crochet == IntPtr.Zero) crochet = SetWindowsHookEx(13, rappel, GetModuleHandle(null), 0);
         return crochet != IntPtr.Zero;
@@ -250,6 +262,17 @@ $E = [char]0xC9
 $minuteur = New-Object System.Windows.Threading.DispatcherTimer
 $minuteur.Interval = [TimeSpan]::FromSeconds(2)
 $minuteur.Add_Tick({
+    # Windows 11 ouvre le menu Demarrer a la premiere ouverture de session : il
+    # passe au-dessus de l'ecran (meme Topmost) et ramene la barre des taches.
+    # Un clic ailleurs le refermait (PCACME2602, 04/12) ; Echap fait pareil, mais
+    # seulement si c'est bien le shell qui a le premier plan : jamais vers un
+    # installeur. Avant la lecture d'ecran.json, qui peut sortir du tour.
+    try {
+        $auPremierPlan = (Get-Process -Id ([Osiris.Clavier]::ProcessusAuPremierPlan()) -EA Stop).ProcessName
+        if ($auPremierPlan -in "StartMenuExperienceHost", "SearchHost", "ShellExperienceHost") {
+            [Osiris.Clavier]::Echap(); [void]$fenetre.Activate()
+        }
+    } catch {}
     try { $etat = Get-Content -LiteralPath $fichier -Raw -Encoding UTF8 -EA Stop | ConvertFrom-Json } catch { return }
     $el.Poste.Text = $etat.poste
     if ($etat.fin) {

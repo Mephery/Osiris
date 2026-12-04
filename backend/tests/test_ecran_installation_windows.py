@@ -198,3 +198,20 @@ def test_le_menu_ctrl_alt_suppr_est_vide_puis_rendu():
     fin = s[s.index("function Set-Fin("):]
     assert fin.index("Set-RaccourcisBloques $false") < 120
     assert 'Set-Fin "Installation interrompue' in s
+
+
+# ── Menu Démarrer ouvert par Windows à la première session (04/12) ───────────
+# Windows 11 l'ouvre seul à l'arrivée sur le bureau : la touche Windows bloquée
+# n'y peut rien, il passe au-dessus de l'écran et ramène la barre des tâches.
+
+def test_le_menu_demarrer_ouvert_par_windows_est_referme():
+    ecran = _ecran(_rendre(APPS))
+    tour = ecran[ecran.index("$minuteur.Add_Tick({"):]
+    # Contrôlé à chaque tour, AVANT la lecture d'ecran.json (qui peut sortir du tour).
+    assert tour.index("ProcessusAuPremierPlan()") < tour.index("Get-Content -LiteralPath $fichier")
+    # Échap n'est envoyé qu'au shell, jamais à un installeur au premier plan.
+    garde = '$auPremierPlan -in "StartMenuExperienceHost", "SearchHost", "ShellExperienceHost"'
+    assert garde in tour
+    assert tour.index(garde) < tour.index("[Osiris.Clavier]::Echap()")
+    # Le crochet ne bloque pas Échap seul : celui qu'on envoie passe.
+    assert "if (vk == 0x1B && (alt || ctrl)) return true;" in ecran
