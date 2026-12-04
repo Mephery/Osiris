@@ -2552,6 +2552,18 @@ def delete_image(image_id: int, current_user: User = Depends(require_admin)):
 
 # ── Health ─────────────────────────────────────────────────────────────────────
 
+def version_osiris() -> str:
+    """La version installée, lue dans le fichier VERSION à la racine du dépôt
+    (« 2026.12.1 » : année, mois, numéro dans le mois). /health répondait
+    « 1.0.0 » en dur : rien ne disait au client quelle version il faisait tourner
+    (décision « OSIRIS chez un client », 04/12). Relue à chaque appel : une mise à
+    jour change le fichier avant de redémarrer l'API, jamais l'inverse."""
+    try:
+        return (Path(__file__).resolve().parent.parent / "VERSION").read_text(encoding="utf-8").strip() or "inconnue"
+    except OSError:
+        return "inconnue"
+
+
 @app.get("/health")
 def health():
     try:
@@ -2565,7 +2577,7 @@ def health():
     # WinPE. C'est une alerte, pas une indisponibilité — et une sonde doit
     # pouvoir distinguer les deux.
     return {"status": "ok" if db == "ok" else "degraded", "db": db,
-            "version": "1.0.0", "winpe": etat_iso_winpe(),
+            "version": version_osiris(), "winpe": etat_iso_winpe(),
             # Meme logique que `winpe`, et volontairement hors de `status` : des
             # VM muettes n'empechent pas le service de fonctionner, elles disent
             # qu'un deploiement a echoue sans le dire. C'est une alerte, pas une

@@ -89,6 +89,15 @@ export default function App() {
   const [copieDe, setCopieDe]           = useState<string | null>(null)
   // Filtres secondaires de la liste (OS, type, profil, date) dépliés.
   const [plusDeFiltres, setPlusDeFiltres] = useState(false)
+  // Version installée, lue auprès de l'API : celle qui tourne, pas celle avec
+  // laquelle l'interface a été compilée (décision « OSIRIS chez un client »).
+  const [versionOsiris, setVersionOsiris] = useState<string | null>(null)
+  useEffect(() => {
+    fetch(`${API_URL}/health`)
+      .then(r => (r.ok ? r.json() : null))
+      .then((h: { version?: string } | null) => setVersionOsiris(h?.version && h.version !== 'inconnue' ? h.version : null))
+      .catch(() => setVersionOsiris(null))
+  }, [])
   // Menu du clic droit sur une ligne de la liste.
   const [menuLigne, setMenuLigne] = useState<{ x: number; y: number; machine: Machine } | null>(null)
   const [submitError, setSubmitError]   = useState<string | null>(null)
@@ -1054,6 +1063,7 @@ export default function App() {
             <div className="hidden sm:flex items-center gap-2 text-[11px] text-slate-600 border-l border-slate-800 pl-5">
               <span className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${error ? 'bg-red-500' : 'bg-emerald-500 animate-pulse osiris-live-dot'}`} />
               {error ? 'API hors ligne' : loading ? 'Connexion…' : 'Connecté'}
+              {versionOsiris && <span className="text-slate-500" title="Version d'OSIRIS installée (voir NOTES-DE-VERSION.md)">· version {versionOsiris}</span>}
             </div>
           </div>
           <div className="flex items-center gap-3">
