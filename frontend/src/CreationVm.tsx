@@ -493,7 +493,7 @@ export function CreationVm({ token, hypervisors, profiles, organizations, select
         {/* En mode gabarit, l'OS ne vient PAS du profil : il vient de l'image
             clonee. Le profil continue de decider tout le reste (jonction,
             applications, supervision), mais son image systeme est ignoree.
-            Sans ce rappel, un profil nomme d'apres un OS laisse croire qu'on
+            Sans ce rappel, un profil nomme d'après un OS laisse croire qu'on
             deploie cet OS-la — vecu le 2026-08-25, ou un gabarit 2022 a ete
             clone avec un profil nomme « Windows Server 2025 ». Rien n'echoue :
             on obtient juste un autre OS que celui qu'on croyait demander. */}
@@ -692,7 +692,7 @@ export function CreationVm({ token, hypervisors, profiles, organizations, select
               )}
               <p className={aide}>
                 {lvm
-                  ? (vmForm.disques.length === 0 ? 'Base seule : /boot + swap + / (LVM). Ajoute un volume pour /home, /backup…' : 'Chaque volume est un LV du groupe LVM — agrandissable à chaud. xfs ne se réduit jamais.')
+                  ? (vmForm.disques.length === 0 ? 'Base seule : /boot + swap + / (LVM). Ajoutez un volume pour /home, /backup…' : 'Chaque volume est un LV du groupe LVM — agrandissable à chaud. xfs ne se réduit jamais.')
                   : (vmForm.disques.length === 0 ? 'Aucun disque supplémentaire.' : 'LVM : agrandissable à chaud. xfs ne se réduit jamais.')}
               </p>
             </div>

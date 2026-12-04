@@ -14,7 +14,7 @@ export function CopyBlock({ label, code }: { label: string; code: string }) {
       <div className="flex items-center justify-between">
         <span className="text-[9px] uppercase tracking-widest text-slate-600">{label}</span>
         <button onClick={copy} className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors cursor-pointer">
-          {copied ? 'Copie !' : 'Copier'}
+          {copied ? 'Copié !' : 'Copier'}
         </button>
       </div>
       <pre className="text-[10px] font-mono text-slate-400 bg-slate-950 border border-slate-800/60 rounded p-3 overflow-x-auto whitespace-pre-wrap break-all leading-relaxed">{code}</pre>
@@ -67,7 +67,7 @@ curl -X POST \\
   return (
     <div className="p-6 space-y-5 overflow-y-auto" style={{ maxHeight: '70vh' }}>
       <div className="border-l-2 border-blue-800 pl-3 py-0.5 space-y-1">
-        <p className="text-xs text-slate-300">Remplacez <code className="text-blue-400 text-[11px]">osiris_sk_...</code> par une cle API generee dans l'onglet "Cles API".</p>
+        <p className="text-xs text-slate-300">Remplacez <code className="text-blue-400 text-[11px]">osiris_sk_...</code> par une clé API générée dans l'onglet « Clés API ».</p>
         <a href={swaggerUrl} target="_blank" rel="noopener noreferrer"
           className="text-[10px] text-blue-500 hover:text-blue-400 transition-colors">
           Documentation interactive (Swagger) - {swaggerUrl}
@@ -82,8 +82,8 @@ curl -X POST \\
       </div>
 
       <div className="space-y-3 pt-2 border-t border-slate-800/40">
-        <p className="text-[9px] uppercase tracking-widest text-slate-600 font-semibold">Creation - pre-enregistrer une machine (GLPI, Jira, ticketing)</p>
-        <p className="text-[10px] text-slate-600">Si la machine existe deja, aucune erreur - retour 200 avec les donnees existantes.</p>
+        <p className="text-[9px] uppercase tracking-widest text-slate-600 font-semibold">Création : pré-enregistrer une machine (GLPI, Jira, ticketing)</p>
+        <p className="text-[10px] text-slate-600">Si la machine existe déjà, aucune erreur : retour 200 avec les données existantes.</p>
         <CopyBlock label="Requete HTTP (GLPI webhook, Jira automation)" code={webhookInExample} />
       </div>
 
@@ -110,8 +110,8 @@ curl -X POST \\
         <p className="text-[9px] uppercase tracking-widest text-slate-600 font-semibold">Snipe-IT / Lansweeper - export inventaire</p>
         <p className="text-[10px] text-slate-500">
           Endpoint CSV : <code className="text-slate-400">{apiUrl}/machines/export</code><br/>
-          Contient : MAC, hostname, client, OS, profil, statut, modele, RAM, numero de serie, utilisateur, notes.
-          A appeler depuis une tache planifiee ou le CMDB directement.
+          Contient : MAC, hostname, client, OS, profil, statut, modèle, RAM, numéro de série, utilisateur, notes.
+          À appeler depuis une tâche planifiée ou directement depuis la CMDB.
         </p>
       </div>
     </div>

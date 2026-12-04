@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
+import MenuBouton from './MenuBouton'
+import { libelleStatut } from './statuts'
 import ConfirmationRedeploiement from './ConfirmationRedeploiement'
 import { NOUVELLE, aDesModifications, ranger, reprendre, type Brouillons } from './brouillon'
 import { copiable, copierFiche } from './copieFiche'
@@ -15,7 +17,7 @@ import type {
 import { IMAGE_STATUS, EMPTY_FORM, authHeader } from './types'
 import { lireReponse } from './api'
 import {
-  IcoOsiris, IcoRefresh, IcoSearch, IcoPencil, IcoCopy, IcoX, IcoChevRight, IcoGear,
+  IcoOsiris, IcoRefresh, IcoSearch, IcoPencil, IcoCopy, IcoChevDown, IcoX, IcoChevRight, IcoGear,
   IcoSun, IcoMoon,
 } from './icons'
 import { applyTheme, preferredTheme, type Theme } from './theme'
@@ -213,7 +215,7 @@ export default function App() {
     fetch(`${API_URL}/machines/${mac}/bitlocker-key`, { headers: authHeader(auth.token) })
       .then(r => r.ok ? r.json() : Promise.reject())
       .then(data => setBitlockerData(prev => ({ ...prev, [mac]: { key: data.key, pin: data.pin } })))
-      .catch(() => toast.error('Impossible de recuperer les donnees BitLocker'))
+      .catch(() => toast.error('Impossible de récupérer les données BitLocker'))
   }
 
   const fetchLapsPassword = (mac: string) => {
@@ -221,7 +223,7 @@ export default function App() {
     fetch(`${API_URL}/machines/${mac}/laps-password`, { headers: authHeader(auth.token) })
       .then(r => r.ok ? r.json() : Promise.reject())
       .then(data => setLapsData(prev => ({ ...prev, [mac]: { password: data.password, perime: !!data.perime } })))
-      .catch(() => toast.error('Impossible de recuperer le mot de passe LAPS'))
+      .catch(() => toast.error('Impossible de récupérer le mot de passe LAPS'))
   }
 
   // ── Acquittement d'un souci « À traiter » ──────────────────────────────────
@@ -634,7 +636,7 @@ export default function App() {
           onChange={e => setTotpLoginCode(e.target.value.replace(/\D/g, ''))}
           onKeyDown={e => e.key === 'Enter' && submitTotpLogin()}
           className="osiris-input text-center text-xl tracking-widest font-mono w-full" />
-        <button onClick={submitTotpLogin} className="osiris-btn w-full">Verifier</button>
+        <button onClick={submitTotpLogin} className="osiris-btn w-full">Vérifier</button>
         <button onClick={() => { setPendingTotp(null); setTotpLoginCode('') }} className="osiris-btn-ghost w-full text-xs">Retour</button>
       </div>
     </div>
@@ -1042,7 +1044,7 @@ export default function App() {
               title={theme === 'dark' ? 'Passer en thème clair' : 'Passer en thème sombre'}>
               {theme === 'dark' ? <IcoSun /> : <IcoMoon />}
             </button>
-            <button onClick={() => setShowSettingsModal(true)} className="osiris-action-btn" title="Parametres du compte"><IcoGear /></button>
+            <button onClick={() => setShowSettingsModal(true)} className="osiris-action-btn" title="Paramètres du compte"><IcoGear /></button>
             <button onClick={() => setAuth(null)} className="osiris-btn-ghost text-xs">Deconnexion</button>
           </div>
         </div>
@@ -1218,7 +1220,8 @@ export default function App() {
 
         {/* ── Onglet Journal ───────────────────────────────────────────────── */}
         {activeTab === 'journal' && auth.role === 'admin' && (
-          <JournalTab token={auth.token} onUnauthorized={() => setAuth(null)} />
+          <JournalTab token={auth.token} onUnauthorized={() => setAuth(null)}
+            nomDe={mac => machines.find(m => m.mac === mac)?.hostname} onOuvrirFiche={openDetail} />
         )}
 
         {/* ── Domaines AD (dans onglet Admin, section separee) ─────────────── */}
@@ -1259,7 +1262,7 @@ export default function App() {
               <input placeholder="Domaine (ex: corp.local)" value={newDomainConfig.domain} onChange={e => setNewDomainConfig({...newDomainConfig, domain: e.target.value})} className="osiris-input text-xs font-mono" />
               <input placeholder="Compte jonction AD" value={newDomainConfig.join_user} onChange={e => setNewDomainConfig({...newDomainConfig, join_user: e.target.value})} className="osiris-input text-xs font-mono" />
               <input type="password" placeholder={editingDcId !== null ? 'Mot de passe jonction (inchangé)' : 'Mot de passe jonction'} value={newDomainConfig.join_password} onChange={e => setNewDomainConfig({...newDomainConfig, join_password: e.target.value})} className="osiris-input text-xs font-mono" />
-              <input placeholder="OU par defaut (optionnel)" value={newDomainConfig.default_ou} onChange={e => setNewDomainConfig({...newDomainConfig, default_ou: e.target.value})} className="osiris-input text-xs font-mono" />
+              <input placeholder="OU par défaut (optionnel)" value={newDomainConfig.default_ou} onChange={e => setNewDomainConfig({...newDomainConfig, default_ou: e.target.value})} className="osiris-input text-xs font-mono" />
               <input placeholder="SSID WiFi (optionnel)" value={newDomainConfig.wifi_ssid} onChange={e => setNewDomainConfig({...newDomainConfig, wifi_ssid: e.target.value})} className="osiris-input text-xs font-mono" />
               <input type="password" placeholder={editingDcId !== null ? 'Mot de passe WiFi (inchangé)' : 'Mot de passe WiFi'} value={newDomainConfig.wifi_password} onChange={e => setNewDomainConfig({...newDomainConfig, wifi_password: e.target.value})} className="osiris-input text-xs font-mono" />
               <input placeholder="Groupe AD sudo sur postes Linux (vide = aucun)" title="Seul ce groupe AD aura sudo (avec mot de passe) sur les postes Ubuntu joints. Vide : personne du domaine, pas même les Domain Admins." value={newDomainConfig.linux_sudo_group} onChange={e => setNewDomainConfig({...newDomainConfig, linux_sudo_group: e.target.value})} className="osiris-input text-xs font-mono" />
@@ -1414,27 +1417,27 @@ export default function App() {
               )}
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <button
-                className={`osiris-btn text-xs ${csvImporting ? 'opacity-50' : ''}`}
-                disabled={csvImporting}
-                onClick={() => {
-                  if (localStorage.getItem('osiris_csv_hint_ok')) {
-                    csvFileRef.current?.click()
-                  } else {
-                    setShowCsvHint(true)
-                  }
-                }}
-              >
-                {csvImporting ? 'Import...' : 'Importer CSV'}
-              </button>
+              {/* Une seule action pleine (tour UX M4) : enregistrer un PC. Le CSV,
+                  rare, passe dans un menu ; la VM, en contour. */}
+              <MenuBouton
+                etiquette={<>{csvImporting ? 'Import…' : 'CSV'} <IcoChevDown /></>}
+                titre="Importer ou exporter la liste des machines"
+                classeBouton="osiris-btn-contour text-xs"
+                actions={[
+                  { libelle: 'Importer un fichier CSV…', desactive: csvImporting, onClick: () => {
+                    if (localStorage.getItem('osiris_csv_hint_ok')) csvFileRef.current?.click()
+                    else setShowCsvHint(true)
+                  } },
+                  { libelle: 'Exporter la liste en CSV', onClick: exporterCsv },
+                ]}
+              />
               <input ref={csvFileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleCsvImport} disabled={csvImporting} />
-              <button onClick={exporterCsv} className="osiris-btn text-xs">Exporter CSV</button>
               <button onClick={openCreate} className="osiris-btn text-xs">+ Enregistrer un PC</button>
               {/* Créer une VM est une action du quotidien, pas un réglage : elle vivait
                   sous la liste des hyperviseurs, dans la page d'infrastructure, où
                   personne ne la cherche. Réservée aux admins, comme côté serveur. */}
               {auth.role === 'admin' && hypervisors.length > 0 && (
-                <button onClick={() => setShowVmCreate(true)} className="osiris-btn text-xs">+ Créer une VM</button>
+                <button onClick={() => setShowVmCreate(true)} className="osiris-btn-contour text-xs">+ Créer une VM</button>
               )}
             </div>
           </div>
@@ -1450,7 +1453,7 @@ export default function App() {
                 <option value="">Tous les statuts</option>
                 <option value="pending">En attente</option>
                 <option value="deploying">En cours</option>
-                <option value="deployed">Déployés</option>
+                <option value="deployed">Déployées</option>
                 <option value="failed">Échec</option>
               </select>
               <select value={osFilter} onChange={e => setOsFilter(e.target.value)} className="osiris-input text-xs w-32">
@@ -1538,7 +1541,7 @@ export default function App() {
                     { label: "Client / Org", key: 'client'   as const },
                     { label: "OS",           key: 'os'       as const },
                     { label: "Statut",       key: 'status'   as const },
-                    { label: "OU / Actions", key: null },
+                    { label: "Actions", key: null },
                   ]).map(col => (
                     <th key={col.label} className="osiris-table-sticky-th text-left px-4 py-3 text-[10px] font-semibold uppercase tracking-widest text-slate-600 whitespace-nowrap">
                       {col.key ? (
@@ -1601,7 +1604,7 @@ export default function App() {
                     </td>
                     <td className="px-4 py-3">
                       <span className={`osiris-status-badge osiris-status--${machine.status ?? 'pending'}`}>
-                        {machine.status ?? 'pending'}
+                        {libelleStatut(machine.status)}
                       </span>
                       {machine.status === 'deploying' && (
                         <div className="mt-1.5 w-28 h-1 bg-slate-800 rounded-full overflow-hidden">
@@ -1651,7 +1654,7 @@ export default function App() {
                       )}
                       {machine.smoke_status === 'warnings' && (
                         <span className="inline-block mt-1 text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border border-amber-700 text-amber-400 cursor-pointer"
-                          title="Cliquer pour voir les details"
+                          title="Cliquer pour voir les détails"
                           onClick={() => openDetail(machine.mac)}>
                           {/* La liste ne reçoit pas `smoke_results` (le détail est dans la fiche),
                               seulement les noms des tests en échec : compter ces derniers.
@@ -1662,7 +1665,8 @@ export default function App() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <span className="font-mono text-xs text-slate-600 truncate max-w-[100px]" title={machine.ou}>{machine.ou || '—'}</span>
+                        {/* L'OU n'est plus en liste (tour UX M6) : toujours tronquée, elle
+                            n'apprenait rien. Elle est dans la fiche et le formulaire. */}
                         <div className="flex items-center gap-1 flex-shrink-0">
                           <button
                             onClick={() => openDetail(machine.mac)}
@@ -1810,7 +1814,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                 <li><span className="font-mono text-slate-300">os</span> - <span className="font-mono">ubuntu</span>, <span className="font-mono">windows</span> ou <span className="font-mono">debian</span></li>
                 <li><span className="font-mono text-slate-300">profile_name</span> - nom exact d'un profil existant (optionnel, laisser vide si aucun)</li>
               </ul>
-              <p className="text-xs text-slate-600">Les machines deja enregistrees (meme MAC) sont ignorees silencieusement.</p>
+              <p className="text-xs text-slate-600">Les machines déjà enregistrées (même MAC) sont ignorées sans message.</p>
               <label className="flex items-center gap-2 text-xs text-slate-500 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -1870,7 +1874,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
             {submitError && <div className="mx-6 mt-4 border-l-2 border-red-700 pl-3 py-1"><p className="text-red-400 text-xs font-mono">{submitError}</p></div>}
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               {copieDe && !editingMac && (
-                <p className="text-xs text-sky-400">Copie de <span className="font-mono">{copieDe}</span> : renseigne la MAC et le numéro de série du nouveau PC, et vérifie le nom proposé.</p>
+                <p className="text-xs text-sky-400">Copie de <span className="font-mono">{copieDe}</span> : renseignez la MAC et le numéro de série du nouveau PC, et vérifiez le nom proposé.</p>
               )}
               {brouillonRepris && (
                 <p className="text-xs text-amber-400">Saisie précédente reprise : elle avait été gardée à la fermeture.</p>
@@ -1883,7 +1887,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                   value={formData.mac} onChange={(e) => setFormData({ ...formData, mac: e.target.value })}
                   disabled={!!editingMac} className={`osiris-input font-mono ${editingMac ? 'opacity-40 cursor-not-allowed' : ''}`} />
                 <p className="text-[10px] text-slate-600 leading-relaxed">
-                  Identité permanente du poste. Si tu déploies via un adaptateur USB, mets ici la
+                  Identité permanente du poste. Si vous déployez via un adaptateur USB, mettez ici la
                   MAC de la <strong>machine</strong>, pas celle de l'adaptateur.
                 </p>
                 {editingMac && formData.hypervisor_id == null && (
@@ -1900,7 +1904,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                   value={formData.deploy_mac ?? ''} onChange={(e) => setFormData({ ...formData, deploy_mac: e.target.value })}
                   className="osiris-input font-mono" />
                 <p className="text-[10px] text-slate-600 leading-relaxed">
-                  À renseigner uniquement si tu déploies avec un dongle USB-Ethernet. OSIRIS
+                  À renseigner uniquement si vous déployez avec un dongle USB-Ethernet. OSIRIS
                   l'<strong>oublie automatiquement</strong> en fin de déploiement : le dongle
                   redevient utilisable sur une autre machine. Vider le champ le libère tout de suite.
                 </p>
@@ -1962,7 +1966,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
               {formData.os === 'windows' && (
                 <div className="space-y-1.5">
                   <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">Chemin OU Active Directory <span className="text-slate-700 normal-case font-normal">(optionnel — uniquement si jonction AD)</span></label>
-                  <input type="text" placeholder="OU=Workstations,DC=acme,DC=local (vide = conteneur par defaut)"
+                  <input type="text" placeholder="OU=Workstations,DC=acme,DC=local (vide = conteneur par défaut)"
                     value={formData.ou} onChange={(e) => setFormData({ ...formData, ou: e.target.value })}
                     className="osiris-input font-mono text-xs" />
                 </div>

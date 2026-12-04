@@ -33,7 +33,7 @@ function GoldenImageWarning({ winImage, hasSelectedApps, onClearApps }: { winIma
   return (
     <div className="rounded border border-amber-800/50 bg-amber-950/20 px-3 py-2 flex items-center gap-3 flex-wrap">
       <p className="text-[10px] text-amber-400 flex-1 min-w-[220px]">
-        Golden image sélectionnée ({winImage}) — vérifie que les apps cochées ci-dessous n'y sont pas déjà incluses : elles seront réinstallées via winget quand même.
+        Golden image sélectionnée ({winImage}) — vérifiez que les applications cochées ci-dessous n'y sont pas déjà incluses : elles seront réinstallées via winget quand même.
       </p>
       {hasSelectedApps && (
         <button type="button" onClick={onClearApps} className="osiris-btn-ghost text-[10px] text-amber-400 border border-amber-800/60 rounded px-2 py-1 flex-shrink-0">
@@ -326,7 +326,7 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
             const printers: string[] = (() => { try { return JSON.parse(newProfile.printers || '[]') } catch { return [] } })()
             return (
               <div className="col-span-2 sm:col-span-3 space-y-2 pt-1 border-t border-slate-800/40">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Lecteurs reseau</p>
+                <p className="text-[9px] uppercase tracking-widest text-slate-600">Lecteurs réseau</p>
                 {drives.map((d, i) => (
                   <div key={i} className="flex gap-1">
                     <input maxLength={1} placeholder="Z" value={d.letter} onChange={e => { const a=[...drives]; a[i]={...a[i],letter:e.target.value.toUpperCase()}; setNewProfile({...newProfile,network_drives:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono w-12 text-center" />
@@ -335,7 +335,7 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
                   </div>
                 ))}
                 <button type="button" onClick={() => setNewProfile({...newProfile,network_drives:JSON.stringify([...drives,{letter:'',path:''}])})} className="osiris-btn-ghost text-xs">+ Ajouter un lecteur</button>
-                <p className="text-[9px] uppercase tracking-widest text-slate-600 pt-1">Imprimantes reseau</p>
+                <p className="text-[9px] uppercase tracking-widest text-slate-600 pt-1">Imprimantes réseau</p>
                 {printers.map((pr, i) => (
                   <div key={i} className="flex gap-1">
                     <input placeholder="\\\\serveur\\imprimante" value={pr} onChange={e => { const a=[...printers]; a[i]=e.target.value; setNewProfile({...newProfile,printers:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono flex-1" />
@@ -587,7 +587,7 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
                 const printers: string[] = (() => { try { return JSON.parse(editingProfile.printers || '[]') } catch { return [] } })()
                 return (
                   <div className="space-y-2 pt-2 border-t border-slate-800/40">
-                    <p className="text-[9px] uppercase tracking-widest text-slate-600">Lecteurs reseau</p>
+                    <p className="text-[9px] uppercase tracking-widest text-slate-600">Lecteurs réseau</p>
                     {drives.map((d, i) => (
                       <div key={i} className="flex gap-1">
                         <input maxLength={1} placeholder="Z" value={d.letter} onChange={e => { const a=[...drives]; a[i]={...a[i],letter:e.target.value.toUpperCase()}; setEditingProfile({...editingProfile,network_drives:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono w-12 text-center" />
@@ -596,7 +596,7 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
                       </div>
                     ))}
                     <button type="button" onClick={() => setEditingProfile({...editingProfile,network_drives:JSON.stringify([...drives,{letter:'',path:''}])})} className="osiris-btn-ghost text-xs">+ Ajouter un lecteur</button>
-                    <p className="text-[9px] uppercase tracking-widest text-slate-600 pt-1">Imprimantes reseau</p>
+                    <p className="text-[9px] uppercase tracking-widest text-slate-600 pt-1">Imprimantes réseau</p>
                     {printers.map((pr, i) => (
                       <div key={i} className="flex gap-1">
                         <input placeholder="\\\\serveur\\imprimante" value={pr} onChange={e => { const a=[...printers]; a[i]=e.target.value; setEditingProfile({...editingProfile,printers:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono flex-1" />

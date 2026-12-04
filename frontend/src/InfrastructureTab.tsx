@@ -26,6 +26,7 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
   // pool, la vérification TLS — restait donc hors d'atteinte sur les fiches
   // existantes, alors que ce sont précisément elles qu'il faut corriger.
   const [editHvId, setEditHvId] = useState<number | null>(null)
+  const [ajoutOuvert, setAjoutOuvert] = useState(false)
   const [editHv, setEditHv] = useState<Partial<Hypervisor> & { token_secret?: string; ca_cert?: string }>({})
   const [hvTesting, setHvTesting]       = useState<Record<number, boolean>>({})
   // Modèles de chaque hyperviseur, affichés à la demande : leur liste coûte un
@@ -39,7 +40,7 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeader(token) },
       body: JSON.stringify(newHv),
-    }).then(r => lireReponse(r, 'Création refusée')).then(() => { onRefreshHypervisors(); setNewHv({ name: '', url: '', type: 'proxmox', token_id: '', token_secret: '', tls_verify: true, ca_cert: '', pool: '', snippets_storage: '', callback_url: '', zabbix_server: '', ssh_root_keys: '', ssh_password_login: false }); toast.success('Hyperviseur ajouté') })
+    }).then(r => lireReponse(r, 'Création refusée')).then(() => { onRefreshHypervisors(); setNewHv({ name: '', url: '', type: 'proxmox', token_id: '', token_secret: '', tls_verify: true, ca_cert: '', pool: '', snippets_storage: '', callback_url: '', zabbix_server: '', ssh_root_keys: '', ssh_password_login: false }); setAjoutOuvert(false); toast.success('Hyperviseur ajouté') })
       .catch((e: Error) => toast.error(e.message))
   }
 
@@ -141,8 +142,8 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-white font-medium">{h.name}</span>
                     <span className="inline-block border border-blue-800/60 text-blue-400 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider">{h.type}</span>
-                    {!h.tls_verify && <span className="inline-block border border-amber-800/60 text-amber-500 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider">TLS non verifie</span>}
-                    {h.tls_verify && <span className="inline-block border border-emerald-800/60 text-emerald-400 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider">TLS verifie</span>}
+                    {!h.tls_verify && <span className="inline-block border border-amber-800/60 text-amber-500 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider">TLS non vérifié</span>}
+                    {h.tls_verify && <span className="inline-block border border-emerald-800/60 text-emerald-400 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider">TLS vérifié</span>}
                     {h.ca_present && (
                       <span className="inline-block border border-slate-700 text-slate-400 rounded px-1.5 py-0.5 text-[9px] font-mono tracking-wider"
                         title="Autorité de certification renseignée pour cet hyperviseur">
@@ -157,19 +158,19 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
                 </div>
                 <div className="flex gap-1.5 flex-shrink-0">
                   <button onClick={() => handleTestHv(h.id)} disabled={hvTesting[h.id]}
-                    className="osiris-btn text-xs px-3 disabled:opacity-50">
+                    className="osiris-btn-contour text-xs px-3 disabled:opacity-50">
                     {hvTesting[h.id] ? <span className="flex items-center gap-1.5"><Spinner cls="w-3 h-3" label="Test en cours" /> Test…</span> : 'Tester'}
                   </button>
                   <button onClick={() => gabarits[h.id] ? setGabarits(g => ({ ...g, [h.id]: undefined })) : chargerGabarits(h.id)}
-                    className="osiris-btn text-xs px-3">
+                    className="osiris-btn-contour text-xs px-3">
                     {gabarits[h.id] ? 'Masquer les gabarits' : 'Gabarits'}
                   </button>
                   <button onClick={() => setInventaireOuvert(o => ({ ...o, [h.id]: !o[h.id] }))}
-                    className="osiris-btn text-xs px-3" title="Toutes les VM de l'hyperviseur, leurs réseaux et leurs adresses — lecture seule">
+                    className="osiris-btn-contour text-xs px-3" title="Toutes les VM de l'hyperviseur, leurs réseaux et leurs adresses — lecture seule">
                     {inventaireOuvert[h.id] ? "Masquer l'inventaire" : 'Inventaire'}
                   </button>
                   <button onClick={() => editHvId === h.id ? setEditHvId(null) : startEditHv(h)}
-                    className="osiris-btn text-xs px-3">
+                    className="osiris-btn-contour text-xs px-3">
                     {editHvId === h.id ? 'Annuler' : 'Modifier'}
                   </button>
                   <button onClick={() => handleDeleteHv(h.id)} className="osiris-action-btn osiris-action-btn--danger"><IcoX /></button>
@@ -198,7 +199,7 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
                       <input placeholder="Pool d'accueil des VM (ex: osiris)" value={editHv.pool ?? ''}
                         onChange={e => setEditHv({ ...editHv, pool: e.target.value })}
                         className="osiris-input text-xs font-mono"
-                        title="Ranger les VM d'OSIRIS dans un pool permet de n'attribuer son jeton que sur /pool/<pool> au lieu de /vms. L'hyperviseur refuse alors lui-meme toute ecriture sur une VM tierce." />
+                        title="Ranger les VM d'OSIRIS dans un pool permet de n'attribuer son jeton que sur /pool/<pool> au lieu de /vms. L'hyperviseur refuse alors lui-même toute écriture sur une VM tierce." />
                     )}
                     {h.type === 'proxmox' && (
                       <input placeholder="Stockage snippets cloud-init" value={editHv.snippets_storage ?? ''}
@@ -212,7 +213,7 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
                       value={editHv.zabbix_server ?? ''}
                       onChange={e => setEditHv({ ...editHv, zabbix_server: e.target.value })}
                       className="osiris-input text-xs font-mono col-span-2"
-                      title="Chaque site a son propre proxy Zabbix. Vise depuis l'hyperviseur, le collecteur est presque toujours un voisin du meme sous-reseau : la supervision ne traverse aucun pare-feu. Vide = celui de l'organisation de la machine." />
+                      title="Chaque site a son propre proxy Zabbix. Visé depuis l'hyperviseur, le collecteur est presque toujours un voisin du même sous-réseau : la supervision ne traverse aucun pare-feu. Vide = celui de l'organisation de la machine." />
                     {/* Un cluster Proxmox signe ses noeuds avec SA propre autorite, qu'aucun
                         magasin public ne connait. La coller ici rend le certificat verifiable,
                         sans Let's Encrypt ni nom de domaine. Ce n'est pas un secret. */}
@@ -412,8 +413,19 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
         })}
       </div>
 
+      {/* Ajout replié (tour UX I1) : onze champs pour une opération rare
+          occupaient les deux tiers de l'écran. Ouvert d'office tant qu'il n'y a
+          aucun hyperviseur. */}
+      {!(ajoutOuvert || hypervisors.length === 0) ? (
+        <div className="pt-3 border-t border-slate-800/50">
+          <button type="button" onClick={() => setAjoutOuvert(true)} className="osiris-btn-contour text-xs">+ Ajouter un hyperviseur</button>
+        </div>
+      ) : (
       <form onSubmit={handleCreateHv} className="space-y-3 pt-3 border-t border-slate-800/50">
-        <p className="text-[9px] uppercase tracking-widest text-slate-600">Ajouter un hyperviseur</p>
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold text-slate-400">Ajouter un hyperviseur</p>
+          {hypervisors.length > 0 && <button type="button" onClick={() => setAjoutOuvert(false)} className="osiris-btn-ghost text-xs">Fermer</button>}
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <input required placeholder="Nom  (ex : Proxmox Lab)" value={newHv.name} onChange={e => setNewHv({ ...newHv, name: e.target.value })} className="osiris-input text-xs" />
           <select value={newHv.type} onChange={e => setNewHv({ ...newHv, type: e.target.value })} className="osiris-input text-xs">
@@ -426,7 +438,7 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
           {newHv.type === 'proxmox' && <input placeholder="Pool Proxmox d'accueil des VM (ex: osiris) — recommandé"
             value={newHv.pool} onChange={e => setNewHv({ ...newHv, pool: e.target.value })}
             className="osiris-input text-xs font-mono col-span-2"
-            title="Ranger les VM d'OSIRIS dans un pool permet de n'attribuer son jeton que sur /pool/<pool> au lieu de /. L'hyperviseur refuse alors lui-meme toute action sur une VM qu'OSIRIS n'a pas creee." />}
+            title="Ranger les VM d'OSIRIS dans un pool permet de n'attribuer son jeton que sur /pool/<pool> au lieu de /. L'hyperviseur refuse alors lui-même toute action sur une VM qu'OSIRIS n'a pas créée." />}
           {newHv.type === 'proxmox' && <input placeholder="Stockage snippets cloud-init (ex: local) — optionnel" value={newHv.snippets_storage} onChange={e => setNewHv({ ...newHv, snippets_storage: e.target.value })} className="osiris-input text-xs font-mono col-span-2" title="Nom du stockage Proxmox avec content-type snippets, requis pour cloud-init complet" />}
           <input placeholder="URL d'OSIRIS vue par les VM de cet hyperviseur — vide = URL globale"
             value={newHv.callback_url} onChange={e => setNewHv({ ...newHv, callback_url: e.target.value })}
@@ -435,7 +447,7 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
           <input placeholder="Collecteur Zabbix des VM de cet hyperviseur — vide = celui de leur organisation"
             value={newHv.zabbix_server} onChange={e => setNewHv({ ...newHv, zabbix_server: e.target.value })}
             className="osiris-input text-xs font-mono col-span-2"
-            title="Chaque site a son propre proxy Zabbix. Vise depuis l'hyperviseur, le collecteur est presque toujours un voisin du meme sous-reseau : la supervision ne traverse aucun pare-feu. Vide = celui de l'organisation de la machine." />
+            title="Chaque site a son propre proxy Zabbix. Visé depuis l'hyperviseur, le collecteur est presque toujours un voisin du même sous-réseau : la supervision ne traverse aucun pare-feu. Vide = celui de l'organisation de la machine." />
           <textarea rows={2} placeholder="Clés SSH root du site (une par ligne) — optionnel"
             value={newHv.ssh_root_keys} onChange={e => setNewHv({ ...newHv, ssh_root_keys: e.target.value })}
             className="osiris-input text-[10px] font-mono col-span-2"
@@ -448,11 +460,12 @@ export function InfrastructureTab({ token, hypervisors, onRefreshHypervisors }: 
         <div className="flex items-center justify-between">
           <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
             <input type="checkbox" checked={newHv.tls_verify} onChange={e => setNewHv({ ...newHv, tls_verify: e.target.checked })} className="accent-blue-500" />
-            Verifier le certificat TLS — le decocher expose un jeton qui peut detruire des VM
+            Vérifier le certificat TLS — le décocher expose un jeton qui peut détruire des VM
           </label>
           <button type="submit" className="osiris-btn text-xs px-4">+ Ajouter</button>
         </div>
       </form>
+      )}
     </div>
   )
 }

@@ -8,7 +8,13 @@ import { SkeletonRows } from './Skeleton'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
-export function JournalTab({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
+export function JournalTab({ token, onUnauthorized, nomDe, onOuvrirFiche }: {
+  token: string
+  onUnauthorized: () => void
+  /** Nom d'hôte d'une MAC encore en base (tour UX J1 : on cherche des noms, pas des MAC). */
+  nomDe?: (mac: string) => string | undefined
+  onOuvrirFiche?: (mac: string) => void
+}) {
   const [auditLogs, setAuditLogs]         = useState<AuditLogEntry[]>([])
   // Vrai dès le premier rendu : l'effet de montage n'a alors plus besoin de
   // basculer l'état de manière synchrone, ce que React 19 signale comme un
@@ -88,8 +94,20 @@ export function JournalTab({ token, onUnauthorized }: { token: string; onUnautho
                       {meta.label}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-slate-600 whitespace-nowrap">
-                    {entry.target_mac ? formatMac(entry.target_mac) : '—'}
+                  <td className="px-4 py-2.5 text-xs whitespace-nowrap">
+                    {(() => {
+                      if (!entry.target_mac) return <span className="text-slate-600">—</span>
+                      const nom = nomDe?.(entry.target_mac) ?? (typeof entry.details?.hostname === 'string' ? entry.details.hostname : undefined)
+                      const existe = !!nomDe?.(entry.target_mac)
+                      return (
+                        <span className="flex flex-col leading-tight">
+                          {nom && (existe && onOuvrirFiche
+                            ? <button type="button" onClick={() => onOuvrirFiche(entry.target_mac!)} className="text-left font-semibold text-slate-200 hover:underline cursor-pointer" title="Ouvrir la fiche">{nom}</button>
+                            : <span className="font-semibold text-slate-400" title="Machine supprimée depuis">{nom}</span>)}
+                          <span className="font-mono text-[11px] text-slate-600">{formatMac(entry.target_mac)}</span>
+                        </span>
+                      )
+                    })()}
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-slate-600 max-w-xs truncate" title={formatDetails(entry.details)}>
                     {formatDetails(entry.details)}

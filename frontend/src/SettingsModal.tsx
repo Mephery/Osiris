@@ -59,7 +59,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
       body: JSON.stringify({ secret: totpSetup.secret, code: totpCode }),
     })
       .then(r => r.ok ? r.json() : Promise.reject(r))
-      .then(() => { setTotpEnabled(true); setTotpStep(null); setTotpSetup(null); toast.success('Double authentification activee') })
+      .then(() => { setTotpEnabled(true); setTotpStep(null); setTotpSetup(null); toast.success('Double authentification activée') })
       .catch(() => toast.error('Code incorrect ou expire'))
   }
 
@@ -70,7 +70,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
       body: JSON.stringify({ password: totpDisablePassword }),
     })
       .then(r => r.ok ? r.json() : Promise.reject())
-      .then(() => { setTotpEnabled(false); setTotpStep(null); setTotpDisablePassword(''); toast.success('Double authentification desactivee') })
+      .then(() => { setTotpEnabled(false); setTotpStep(null); setTotpDisablePassword(''); toast.success('Double authentification désactivée') })
       .catch(() => toast.error('Mot de passe incorrect'))
   }
 
@@ -82,8 +82,8 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
       body: JSON.stringify({ name: newKeyName.trim() }),
     })
       .then(r => r.ok ? r.json() : Promise.reject())
-      .then(data => { setCreatedKey(data.key); setNewKeyName(''); fetchApiKeys(); toast.success('Cle creee') })
-      .catch(() => toast.error('Erreur creation cle'))
+      .then(data => { setCreatedKey(data.key); setNewKeyName(''); fetchApiKeys(); toast.success('Clé créée') })
+      .catch(() => toast.error('Erreur à la création de la clé'))
   }
 
   const revokeApiKey = (id: number) => {
@@ -122,7 +122,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
     <div className="osiris-overlay" {...fermerSiClicDehors(onClose)}>
       <div className="osiris-modal" style={{ maxWidth: '480px' }}>
         <div className="osiris-modal-header">
-          <h2 className="text-xs font-bold uppercase tracking-widest text-white">Parametres du compte</h2>
+          <h2 className="text-xs font-bold uppercase tracking-widest text-white">Paramètres du compte</h2>
           <button onClick={onClose} className="text-slate-600 hover:text-slate-300 cursor-pointer transition-colors p-1"><IcoX cls="w-4 h-4" /></button>
         </div>
         {/* Sous-onglets */}
@@ -145,7 +145,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
           pwSuccess ? (
             <div className="p-6 space-y-5">
               <div className="border-l-2 border-emerald-700 pl-3 py-1">
-                <p className="text-emerald-400 text-sm font-mono">Mot de passe mis a jour avec succes.</p>
+                <p className="text-emerald-400 text-sm font-mono">Mot de passe mis à jour.</p>
               </div>
               <button onClick={onClose} className="osiris-btn w-full justify-center">Fermer</button>
             </div>
@@ -179,12 +179,12 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
             {/* Cle nouvellement creee - a copier maintenant */}
             {createdKey && (
               <div className="border border-amber-800/60 bg-amber-950/30 rounded p-3 space-y-2">
-                <p className="text-amber-400 text-xs font-semibold">Copiez cette cle maintenant - elle ne sera plus affichee.</p>
+                <p className="text-amber-400 text-xs font-semibold">Copiez cette clé maintenant : elle ne sera plus affichée.</p>
                 <div className="flex gap-2 items-center">
                   <code className="text-amber-300 text-[11px] font-mono break-all flex-1">{createdKey}</code>
                   <button onClick={() => { navigator.clipboard.writeText(createdKey); toast.success('Cle copiee') }} className="osiris-btn text-xs shrink-0">Copier</button>
                 </div>
-                <button onClick={() => setCreatedKey(null)} className="osiris-btn-ghost text-[10px]">J'ai copie ma cle</button>
+                <button onClick={() => setCreatedKey(null)} className="osiris-btn-ghost text-[10px]">J'ai copié ma clé</button>
               </div>
             )}
 
@@ -198,7 +198,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
                       <span className="text-slate-700 text-[10px] font-mono ml-2">{k.prefix}...</span>
                       <p className="text-[10px] text-slate-700 mt-0.5">
                         Creee le {new Date(k.created_at).toLocaleDateString('fr-FR')}
-                        {k.last_used_at ? ` - utilisee le ${new Date(k.last_used_at).toLocaleDateString('fr-FR')}` : ' - jamais utilisee'}
+                        {k.last_used_at ? ` - utilisée le ${new Date(k.last_used_at).toLocaleDateString('fr-FR')}` : ' - jamais utilisée'}
                       </p>
                     </div>
                     <button onClick={() => revokeApiKey(k.id)} className="osiris-action-btn osiris-action-btn--danger shrink-0" title="Revoquer"><IcoX /></button>
@@ -206,17 +206,17 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
                 ))}
               </div>
             ) : (
-              <p className="text-slate-700 text-xs">Aucune cle API pour l'instant.</p>
+              <p className="text-slate-700 text-xs">Aucune clé API pour l'instant.</p>
             )}
 
             {/* Creer une nouvelle cle */}
             <div className="pt-2 border-t border-slate-800/40 space-y-2">
-              <p className="text-[9px] uppercase tracking-widest text-slate-600">Nouvelle cle</p>
+              <p className="text-[9px] uppercase tracking-widest text-slate-600">Nouvelle clé</p>
               <div className="flex gap-2">
                 <input placeholder="Nom (ex: ConnectWise, Grafana, Script backup)" value={newKeyName} onChange={e => setNewKeyName(e.target.value)} onKeyDown={e => e.key === 'Enter' && createApiKey()} className="osiris-input text-xs flex-1" autoFocus />
-                <button onClick={createApiKey} disabled={!newKeyName.trim()} className="osiris-btn text-xs shrink-0">Generer</button>
+                <button onClick={createApiKey} disabled={!newKeyName.trim()} className="osiris-btn text-xs shrink-0">Générer</button>
               </div>
-              <p className="text-[10px] text-slate-700">Utilisez la cle dans l'en-tete HTTP : <code className="text-slate-500">Authorization: Bearer osiris_sk_...</code></p>
+              <p className="text-[10px] text-slate-700">Utilisez la clé dans l'en-tête HTTP : <code className="text-slate-500">Authorization: Bearer osiris_sk_...</code></p>
             </div>
           </div>
         )}
@@ -269,7 +269,7 @@ export function SettingsModal({ token, onClose }: { token: string; onClose: () =
                   <span className="w-2 h-2 rounded-full bg-slate-700 inline-block" />
                   <span className="text-slate-400 text-sm">Double authentification inactive</span>
                 </div>
-                <p className="text-xs text-slate-600">Activez le 2FA pour proteger votre compte avec un code genere par une application d'authentification.</p>
+                <p className="text-xs text-slate-600">Activez le 2FA pour protéger votre compte avec un code généré par une application d'authentification.</p>
                 <button onClick={startTotpSetup} className="osiris-btn text-xs">Configurer le 2FA</button>
               </div>
             )}

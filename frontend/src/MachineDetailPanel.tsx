@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
+import { libelleStatut } from './statuts'
 import { MotDePasseLisible } from './MotDePasseLisible'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -103,6 +104,8 @@ export function MachineDetailPanel({
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-white font-mono truncate">{machine.hostname}</h2>
             <p className="text-[10px] font-mono text-slate-600">{machine.mac.match(/.{1,2}/g)?.join(':').toUpperCase()}{profileName ? ` · ${profileName}` : ''}</p>
+            {/* L'OU a quitté la liste (tour UX M6) : elle se lit ici. */}
+            {machine.ou && <p className="text-[11px] font-mono text-slate-500 break-all" title="Unité d'organisation Active Directory">{machine.ou}</p>}
             {machine.deploy_mac && (
               /* Adaptateur USB-Ethernet affecté à ce déploiement. Disparaît tout seul
                  une fois la machine déployée : OSIRIS libère le dongle. */
@@ -242,7 +245,7 @@ export function MachineDetailPanel({
                   return (
                     <div key={ev.id} className="flex items-center gap-3 text-[10px] font-mono py-0.5">
                       <span className="text-slate-600 shrink-0">{fmt}</span>
-                      <span className={`font-bold uppercase w-16 shrink-0 ${colors[ev.status] ?? 'text-slate-400'}`}>{ev.status}</span>
+                      <span className={`font-bold w-20 shrink-0 ${colors[ev.status] ?? 'text-slate-400'}`}>{libelleStatut(ev.status)}</span>
                       <span className="text-slate-500 shrink-0">{ev.os || '-'}</span>
                       <span className="text-slate-600 truncate">{ev.profile_name || '-'}</span>
                     </div>
@@ -258,7 +261,7 @@ export function MachineDetailPanel({
               <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">
                 Smoke tests
                 <span className={`ml-2 font-bold ${machine.smoke_status === 'ok' ? 'text-emerald-500' : 'text-amber-400'}`}>
-                  {machine.smoke_status === 'ok' ? 'Tous OK' : 'Alertes detectees'}
+                  {machine.smoke_status === 'ok' ? 'Tous OK' : 'Alertes détectées'}
                 </span>
               </p>
               <div className="space-y-px">
@@ -281,7 +284,7 @@ export function MachineDetailPanel({
           {/* ── Inventaire materiel ── */}
           {(machine.hw_model || machine.hw_serial || machine.hw_cpu || machine.hw_disk_gb) && (
             <div>
-              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">Inventaire materiel</p>
+              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">Inventaire matériel</p>
               <div className="flex flex-wrap gap-4 text-[10px] font-mono">
                 {machine.hw_model && <span className="text-slate-400">{machine.hw_model}</span>}
                 {machine.hw_cpu && <span className="text-slate-500">{machine.hw_cpu}</span>}
@@ -323,10 +326,10 @@ export function MachineDetailPanel({
                     )}
                   </div>
                 ) : (
-                  <button onClick={onFetchBitlockerKey} className="osiris-btn text-[10px] px-2 py-1">Afficher les cles</button>
+                  <button onClick={onFetchBitlockerKey} className="osiris-btn text-[10px] px-2 py-1">Afficher les clés</button>
                 )
               ) : (
-                <span className="text-[10px] font-mono text-slate-700">Aucune cle enregistree</span>
+                <span className="text-[10px] font-mono text-slate-700">Aucune clé enregistrée</span>
               )}
             </div>
           )}
@@ -388,8 +391,8 @@ export function MachineDetailPanel({
               ) : (
                 <span className="text-[10px] font-mono text-slate-700">
                   {machine.os === 'windows'
-                    ? 'Aucun mot de passe LAPS enregistre'
-                    : 'Aucun mot de passe root enregistre'}
+                    ? 'Aucun mot de passe LAPS enregistré'
+                    : 'Aucun mot de passe root enregistré'}
                 </span>
               )}
             </div>

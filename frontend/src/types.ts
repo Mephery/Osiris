@@ -508,7 +508,10 @@ export const IMAGE_STATUS: Record<string, { label: string; bar: string; badge: s
 
 export function formatDetails(d: Record<string, unknown> | null): string {
   if (!d) return '—'
-  return Object.entries(d).map(([k, v]) => `${k}: ${v}`).join(' · ')
+  // Les champs vides ne disent rien : « client: · os: windows » (tour UX J1).
+  const pleins = Object.entries(d).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+  // Que des champs vides : rien à dire, comme un objet vide ('' et non '—').
+  return pleins.map(([k, v]) => `${k}: ${v}`).join(' · ')
 }
 
 export function formatMac(mac: string): string {

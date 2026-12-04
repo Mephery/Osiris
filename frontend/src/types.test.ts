@@ -20,6 +20,8 @@ describe('formatMac', () => {
 describe('formatDetails', () => {
   it('joint les entrées avec « : » et « · »', () => {
     expect(formatDetails({ hostname: 'srv-test', vm_id: 117 })).toBe('hostname: srv-test · vm_id: 117')
+    expect(formatDetails({ hostname: 'PC1', client: '', os: 'windows', note: null })).toBe('hostname: PC1 · os: windows')
+    expect(formatDetails({ client: '' })).toBe('')
   })
 
   it('renvoie un tiret cadratin pour un détail absent', () => {

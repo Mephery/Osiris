@@ -184,11 +184,8 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 0.65rem;
-    font-family: monospace;
+    font-size: 0.8125rem;
     font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .osiris-status-badge::before {
     content: '';
@@ -321,6 +318,38 @@ body {
   .osiris-btn-contour--danger:hover { color: rgb(254, 202, 202); background: rgba(239, 68, 68, 0.12); border-color: rgb(239, 68, 68); }
   :root[data-theme="light"] .osiris-btn-contour--danger { color: var(--danger); border-color: rgba(185, 28, 28, 0.45); }
   :root[data-theme="light"] .osiris-btn-contour--danger:hover { color: #fff; background: var(--danger); border-color: var(--danger); }
+
+  /* Menu d'actions nommées (MenuBouton.tsx) */
+  .osiris-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    z-index: 40;
+    min-width: 12rem;
+    padding: 4px;
+    background: var(--bg-modal);
+    border: 1px solid var(--border-input);
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .osiris-menu-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 7px 10px;
+    font-size: 0.8125rem;
+    color: var(--text-bright);
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .osiris-menu-item:hover:not(:disabled) { background: rgba(148, 163, 184, 0.14); }
+  .osiris-menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
+  .osiris-menu-item--danger { color: rgb(248, 113, 113); }
+  .osiris-menu-item--danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.14); }
+  :root[data-theme="light"] .osiris-menu-item--danger { color: var(--danger); }
+  .osiris-menu-sep { height: 1px; margin: 4px 2px; background: var(--border-input); }
 
   /* ─── Champs de formulaire ───────────────────────────────────────────────── */
   .osiris-input {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
+import { libelleStatut, libelleStatutPluriel } from './statuts'
 import { useCallback, useEffect, useState } from 'react'
 import { authHeader } from './types'
 import type { LiveEvent } from './types'
@@ -121,7 +122,7 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
       {dashboardLoading ? (
         <SkeletonStatCards />
       ) : !dashboard || dashboard.total_machines === 0 ? (
-        <p className="text-slate-700 font-mono text-xs">Aucune machine enregistree pour l'instant.</p>
+        <p className="text-slate-700 font-mono text-xs">Aucune machine enregistrée pour l'instant.</p>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           {/* ── Colonne principale (2/3) : stats, alertes, répartition ──────── */}
@@ -130,11 +131,10 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {(['deployed', 'pending', 'deploying', 'failed'] as const).map(s => {
                 const colors: Record<string, string> = { deployed: 'text-green-400', pending: 'text-slate-400', deploying: 'text-blue-400', failed: 'text-red-400' }
-                const labels: Record<string, string> = { deployed: 'Deployes', pending: 'En attente', deploying: 'En cours', failed: 'Echoues' }
                 return (
                   <div key={s} className="bg-slate-900 border border-slate-800/60 rounded p-4 text-center">
                     <p className={`text-3xl font-bold tabular-nums ${colors[s]}`}><CountUp value={dashboard.status_counts[s] ?? 0} /></p>
-                    <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-widest">{labels[s]}</p>
+                    <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-widest">{libelleStatutPluriel(s)}</p>
                   </div>
                 )
               })}
@@ -146,7 +146,7 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
                 <p className="text-[9px] uppercase tracking-widest text-slate-600">Alertes</p>
                 {dashboard.alerts.map((a, i) => (
                   <div key={i} className={`text-xs p-2 rounded border font-mono ${a.type === 'stuck_deploying' ? 'border-amber-800/50 bg-amber-950/30 text-amber-400' : 'border-red-800/50 bg-red-950/30 text-red-400'}`}>
-                    {a.type === 'stuck_deploying' ? `En cours depuis plus de 30 min` : `Echec recent`} - <strong>{a.hostname}</strong> ({a.mac})
+                    {a.type === 'stuck_deploying' ? `En cours depuis plus de 30 min` : `Échec récent`} - <strong>{a.hostname}</strong> ({a.mac})
                   </div>
                 ))}
               </div>
@@ -175,11 +175,11 @@ export function DashboardTab({ token, liveEvents }: { token: string; liveEvents:
             {/* Derniers deploiements */}
             {dashboard.recent_deployments.length > 0 && (
               <div className="space-y-1">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Deploiements recents</p>
+                <p className="text-[9px] uppercase tracking-widest text-slate-600">Déploiements récents</p>
                 <div className="border border-slate-800/60 rounded overflow-hidden">
                   {dashboard.recent_deployments.map((e, i) => (
                     <div key={i} className={`flex items-center gap-3 px-3 py-2 text-xs font-mono ${i % 2 === 0 ? 'bg-slate-900/40' : ''}`}>
-                      <span className={`w-16 text-center rounded px-1 py-0.5 text-[9px] font-bold ${e.status === 'deployed' ? 'bg-green-900/60 text-green-400' : 'bg-red-900/60 text-red-400'}`}>{e.status}</span>
+                      <span className={`w-20 text-center rounded px-1 py-0.5 text-[11px] font-bold ${e.status === 'deployed' ? 'bg-green-900/60 text-green-400' : 'bg-red-900/60 text-red-400'}`}>{libelleStatut(e.status)}</span>
                       <span className="text-slate-300 w-40 truncate">{e.hostname}</span>
                       <span className="text-slate-600 flex-1 truncate">{e.profile_name}</span>
                       <span className="text-slate-700">{new Date(e.timestamp).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
