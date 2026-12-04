@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
 import { describe, expect, it } from 'vitest'
-import { resumeRedeploiement } from './redeploiement'
+import { joursDepuis, resumeRedeploiement } from './redeploiement'
 import type { Machine } from './types'
 
 const MAINTENANT = new Date('2026-12-04T10:00:00')
 const base: Machine = { mac: '020000a00001', client: '', os: 'windows', hostname: 'PCBETA2602', ou: '' }
+
+describe('joursDepuis', () => {
+  it('compte des jours de calendrier, changement d’heure ou pas', () => {
+    // 22/10 (heure d'été) → 04/12 (heure d'hiver) : 43 jours quel que soit le fuseau.
+    expect(joursDepuis('2026-10-22T10:20:22', new Date('2026-12-04T10:00:00'))).toBe(43)
+    expect(joursDepuis('2026-12-03T23:59:00', new Date('2026-12-04T00:01:00'))).toBe(1)
+    expect(joursDepuis('2026-12-04T08:00:00', new Date('2026-12-04T09:00:00'))).toBe(0)
+  })
+})
 
 describe('resumeRedeploiement', () => {
   it('dit chez qui et depuis quand : le cas PCBETA2602 du 04/12', () => {

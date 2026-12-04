@@ -25,8 +25,14 @@ export interface ResumeRedeploiement {
 const JOUR_MS = 24 * 3600 * 1000
 export const SEUIL_EN_SERVICE_JOURS = 7
 
+/** Jours de CALENDRIER entre la date et maintenant (« hier », « il y a 43 jours »).
+ *  Compter des tranches de 24 h décalait d'un jour quand un changement d'heure
+ *  tombait entre les deux dates, et le résultat dépendait du fuseau (la CI, en
+ *  UTC, trouvait 42 jours là où Paris en trouvait 43). */
 export function joursDepuis(iso: string, maintenant: Date): number {
-  return Math.max(0, Math.floor((maintenant.getTime() - new Date(iso).getTime()) / JOUR_MS))
+  const d = new Date(iso)
+  const jour = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate())
+  return Math.max(0, Math.round((jour(maintenant) - jour(d)) / JOUR_MS))
 }
 
 function ilYa(jours: number): string {
