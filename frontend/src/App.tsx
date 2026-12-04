@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
 import ConfirmationRedeploiement from './ConfirmationRedeploiement'
+import { NOUVELLE, aDesModifications, ranger, reprendre, type Brouillons } from './brouillon'
 import { CatalogueApplications } from './CatalogueApplications'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Toaster, toast } from 'sonner'
@@ -77,6 +78,10 @@ export default function App() {
   const [formData, setFormData]         = useState<Machine>(EMPTY_FORM)
   // Fiche telle qu'elle était à l'ouverture de la modale (cf. openEdit).
   const [formSnapshot, setFormSnapshot] = useState<Machine>(EMPTY_FORM)
+  // Saisies gardées à la fermeture du formulaire (cf. brouillon.ts) : clé NOUVELLE
+  // pour une création, la MAC pour une modification.
+  const [brouillons, setBrouillons]     = useState<Brouillons>({})
+  const [brouillonRepris, setBrouillonRepris] = useState(false)
   const [submitError, setSubmitError]   = useState<string | null>(null)
   const [driverPacks, setDriverPacks]   = useState<DriverPack[]>([])
 
@@ -637,7 +642,8 @@ export default function App() {
 
   const openEdit = (machine: Machine) => {
     setEditingMac(machine.mac)
-    setFormData({ ...machine })
+    setFormData(reprendre(machine, brouillons[machine.mac]))
+    setBrouillonRepris(!!brouillons[machine.mac])
     // Photo de la fiche telle qu'ouverte. À l'enregistrement on ne renvoie que
     // les champs qui en diffèrent : sans ça, un PATCH réécrivait TOUS les champs
     // avec les valeurs chargées à l'ouverture, écrasant en silence ce qui avait
@@ -650,12 +656,30 @@ export default function App() {
 
   const openCreate = () => {
     setEditingMac(null)
-    setFormData({ ...EMPTY_FORM, organization_id: selectedOrg })
+    // La base d'une création sert aussi de photo : le brouillon en est l'écart.
+    const base = { ...EMPTY_FORM, organization_id: selectedOrg }
+    setFormSnapshot(base)
+    setFormData(reprendre(base, brouillons[NOUVELLE]))
+    setBrouillonRepris(!!brouillons[NOUVELLE])
     setSubmitError(null)
     setIsModalOpen(true)
   }
 
-  const closeModal = () => { setIsModalOpen(false); setEditingMac(null) }
+  // Fermer, par n'importe quel chemin, GARDE la saisie : seul le bouton « Vider »
+  // l'efface, et un enregistrement réussi l'oublie.
+  const closeModal = () => {
+    setBrouillons(prev => ranger(prev, editingMac ?? NOUVELLE, formData, formSnapshot))
+    setIsModalOpen(false); setEditingMac(null)
+  }
+  const fermerApresEnregistrement = () => {
+    setBrouillons(prev => ranger(prev, editingMac ?? NOUVELLE, formSnapshot, formSnapshot))
+    setIsModalOpen(false); setEditingMac(null)
+  }
+  const viderFormulaire = () => {
+    setFormData({ ...formSnapshot })
+    setBrouillons(prev => ranger(prev, editingMac ?? NOUVELLE, formSnapshot, formSnapshot))
+    setBrouillonRepris(false)
+  }
 
   // ── Soumission formulaire machine ───────────────────────────────────────────
 
@@ -693,7 +717,7 @@ export default function App() {
         return isEdit ? null : res.json()
       })
       .then((data) => {
-        closeModal()
+        fermerApresEnregistrement()
         if (data?.password) setOneTimePassword({ hostname: data.hostname, password: data.password })
         else { fetchAll(auth.token, selectedOrg); if (isEdit) toast.success('Machine mise à jour') }
       })
@@ -1824,6 +1848,9 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
             </div>
             {submitError && <div className="mx-6 mt-4 border-l-2 border-red-700 pl-3 py-1"><p className="text-red-400 text-xs font-mono">{submitError}</p></div>}
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              {brouillonRepris && (
+                <p className="text-xs text-amber-400">Saisie précédente reprise : elle avait été gardée à la fermeture.</p>
+              )}
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-semibold uppercase tracking-widest text-slate-600">
                   Adresse MAC du PC {editingMac && <span className="text-slate-700 normal-case">(non modifiable)</span>}
@@ -1978,8 +2005,13 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
                   })()}
                 </p>
               </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={closeModal} className="osiris-btn-ghost">Annuler</button>
+              <div className="flex items-center justify-end gap-3 pt-2">
+                {aDesModifications(formData, formSnapshot) && (
+                  <button type="button" onClick={viderFormulaire} className="osiris-btn-ghost mr-auto text-red-400">
+                    {editingMac ? 'Annuler mes modifications' : 'Vider le formulaire'}
+                  </button>
+                )}
+                <button type="button" onClick={closeModal} className="osiris-btn-ghost">Fermer</button>
                 <button type="submit" className="osiris-btn">{editingMac ? 'Enregistrer les modifications' : 'Enregistrer'}</button>
               </div>
             </form>
