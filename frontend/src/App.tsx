@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
 import ConfirmationRedeploiement from './ConfirmationRedeploiement'
 import { NOUVELLE, aDesModifications, ranger, reprendre, type Brouillons } from './brouillon'
+import { copiable, copierFiche } from './copieFiche'
 import { CatalogueApplications } from './CatalogueApplications'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Toaster, toast } from 'sonner'
@@ -14,7 +15,7 @@ import type {
 import { IMAGE_STATUS, EMPTY_FORM, authHeader } from './types'
 import { lireReponse } from './api'
 import {
-  IcoOsiris, IcoRefresh, IcoSearch, IcoPencil, IcoX, IcoChevRight, IcoGear,
+  IcoOsiris, IcoRefresh, IcoSearch, IcoPencil, IcoCopy, IcoX, IcoChevRight, IcoGear,
   IcoSun, IcoMoon,
 } from './icons'
 import { applyTheme, preferredTheme, type Theme } from './theme'
@@ -82,6 +83,8 @@ export default function App() {
   // pour une création, la MAC pour une modification.
   const [brouillons, setBrouillons]     = useState<Brouillons>({})
   const [brouillonRepris, setBrouillonRepris] = useState(false)
+  // Nom de la fiche recopiée dans le formulaire de création (null = création normale).
+  const [copieDe, setCopieDe]           = useState<string | null>(null)
   const [submitError, setSubmitError]   = useState<string | null>(null)
   const [driverPacks, setDriverPacks]   = useState<DriverPack[]>([])
 
@@ -661,6 +664,20 @@ export default function App() {
     setFormSnapshot(base)
     setFormData(reprendre(base, brouillons[NOUVELLE]))
     setBrouillonRepris(!!brouillons[NOUVELLE])
+    setCopieDe(null)
+    setSubmitError(null)
+    setIsModalOpen(true)
+  }
+
+  // Copie de fiche (déploiement de modèles à la chaîne) : une création préremplie.
+  // La base reste le formulaire VIDE : le brouillon garde donc aussi ce qui a été
+  // recopié, et « Vider » repart de zéro.
+  const openCopie = (source: Machine) => {
+    setEditingMac(null)
+    setFormSnapshot({ ...EMPTY_FORM, organization_id: selectedOrg })
+    setFormData(copierFiche(source, machines.map(m => m.hostname)))
+    setBrouillonRepris(false)
+    setCopieDe(source.hostname)
     setSubmitError(null)
     setIsModalOpen(true)
   }
@@ -679,6 +696,7 @@ export default function App() {
     setFormData({ ...formSnapshot })
     setBrouillons(prev => ranger(prev, editingMac ?? NOUVELLE, formSnapshot, formSnapshot))
     setBrouillonRepris(false)
+    setCopieDe(null)
   }
 
   // ── Soumission formulaire machine ───────────────────────────────────────────
@@ -1661,6 +1679,9 @@ export default function App() {
                               {redeployingMac === machine.mac ? '…' : <IcoRefresh />}
                             </button>
                           )}
+                          {copiable(machine) && (
+                            <button onClick={() => openCopie(machine)} className="osiris-action-btn" title="Copier la fiche (même modèle, nouveau PC)"><IcoCopy /></button>
+                          )}
                           <button onClick={() => openEdit(machine)} className="osiris-action-btn" title="Modifier"><IcoPencil /></button>
                           {auth.role === 'admin' && (
                             <button onClick={() => ouvrirSuppression(machine.mac)} className="osiris-action-btn osiris-action-btn--danger" title="Supprimer"><IcoX /></button>
@@ -1848,6 +1869,9 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
             </div>
             {submitError && <div className="mx-6 mt-4 border-l-2 border-red-700 pl-3 py-1"><p className="text-red-400 text-xs font-mono">{submitError}</p></div>}
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              {copieDe && !editingMac && (
+                <p className="text-xs text-sky-400">Copie de <span className="font-mono">{copieDe}</span> : renseigne la MAC et le numéro de série du nouveau PC, et vérifie le nom proposé.</p>
+              )}
               {brouillonRepris && (
                 <p className="text-xs text-amber-400">Saisie précédente reprise : elle avait été gardée à la fermeture.</p>
               )}
