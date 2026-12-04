@@ -2031,7 +2031,7 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
               </div>
               <div className="flex items-center justify-end gap-3 pt-2">
                 {aDesModifications(formData, formSnapshot) && (
-                  <button type="button" onClick={viderFormulaire} className="osiris-btn-ghost mr-auto text-red-400">
+                  <button type="button" onClick={viderFormulaire} className="osiris-btn-contour osiris-btn-contour--danger mr-auto">
                     {editingMac ? 'Annuler mes modifications' : 'Vider le formulaire'}
                   </button>
                 )}

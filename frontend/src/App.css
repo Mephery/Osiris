@@ -301,6 +301,27 @@ body {
   }
   .osiris-btn-ghost:hover { color: var(--text-bright); }
 
+  /* Bouton à contour : une vraie action, mais secondaire face au bouton plein.
+     Variante danger pour ce qui efface (« Vider le formulaire »). */
+  .osiris-btn-contour {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    border-radius: 4px;
+    border: 1px solid var(--border, rgba(148, 163, 184, 0.3));
+    cursor: pointer;
+    transition: background-color 0.13s, color 0.13s, border-color 0.13s;
+  }
+  .osiris-btn-contour--danger { color: rgb(248, 113, 113); border-color: rgba(239, 68, 68, 0.8); }
+  .osiris-btn-contour--danger:hover { color: rgb(254, 202, 202); background: rgba(239, 68, 68, 0.12); border-color: rgb(239, 68, 68); }
+  :root[data-theme="light"] .osiris-btn-contour--danger { color: var(--danger); border-color: rgba(185, 28, 28, 0.45); }
+  :root[data-theme="light"] .osiris-btn-contour--danger:hover { color: #fff; background: var(--danger); border-color: var(--danger); }
+
   /* ─── Champs de formulaire ───────────────────────────────────────────────── */
   .osiris-input {
     width: 100%;
