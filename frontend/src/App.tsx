@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
+import ConfirmationRedeploiement from './ConfirmationRedeploiement'
 import { CatalogueApplications } from './CatalogueApplications'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Toaster, toast } from 'sonner'
@@ -96,6 +97,8 @@ export default function App() {
 
   // Redéploiement
   const [redeployingMac, setRedeployingMac] = useState<string | null>(null)
+  // Machine dont on confirme le redéploiement (modale ConfirmationRedeploiement).
+  const [redeployCible, setRedeployCible] = useState<Machine | null>(null)
 
   // Mot de passe one-time
   const [oneTimePassword, setOneTimePassword] = useState<{ hostname: string; password: string } | null>(null)
@@ -820,23 +823,19 @@ export default function App() {
   // Un seul bouton « Redéployer ». Il y en avait deux, presque identiques, dont
   // l'un réinstallait SANS confirmation et l'autre oubliait de renvoyer une VM
   // Windows sur son CD d'installation. `redeploy-now` fait les deux choses justes.
-  const handleRedeploy = (mac: string, hostname: string) => {
-    toast(`Redéployer "${hostname}" ?`, {
-      description: "La machine sera RÉINSTALLÉE : son disque sera effacé au prochain démarrage.",
-      action: {
-        label: 'Réinstaller',
-        onClick: () => {
-          setRedeployingMac(mac)
-          fetch(`${API_URL}/machines/${mac}/redeploy-now`, { method: 'POST', headers: authHeader(auth.token) })
-            .then((res) => lireReponse(res, 'Le redéploiement a été refusé'))
-            .then(() => { fetchAll(auth.token); toast.success(`${hostname} — en attente de déploiement`) })
-            .catch((err) => toast.error(err.message))
-            .finally(() => setRedeployingMac(null))
-        }
-      },
-      cancel: { label: 'Annuler', onClick: () => {} },
-      duration: 10000,
-    })
+  // Confirmation par modale (04/12) : le toast ne rappelait que le nom, et une
+  // machine en service a été réinstallée à la place d'une autre au nom voisin.
+  const handleRedeploy = (machine: Machine) => setRedeployCible(machine)
+  const confirmerRedeploiement = () => {
+    if (!redeployCible) return
+    const { mac, hostname } = redeployCible
+    setRedeployCible(null)
+    setRedeployingMac(mac)
+    fetch(`${API_URL}/machines/${mac}/redeploy-now`, { method: 'POST', headers: authHeader(auth.token) })
+      .then((res) => lireReponse(res, 'Le redéploiement a été refusé'))
+      .then(() => { fetchAll(auth.token); toast.success(`${hostname} — en attente de déploiement`) })
+      .catch((err) => toast.error(err.message))
+      .finally(() => setRedeployingMac(null))
   }
 
   const handleDeleteUser = (id: number) => {
@@ -1630,7 +1629,7 @@ export default function App() {
                           ><IcoChevRight /></button>
                           {(machine.status === 'deployed' || machine.status === 'failed') && (
                             <button
-                              onClick={() => handleRedeploy(machine.mac, machine.hostname)}
+                              onClick={() => handleRedeploy(machine)}
                               disabled={redeployingMac === machine.mac}
                               className="osiris-action-btn"
                               title="Redéployer (réinstaller la machine)"
@@ -1986,6 +1985,16 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
             </form>
           </div>
         </div>
+      )}
+
+      {/* ── Modale : confirmation redéploiement ───────────────────────────── */}
+      {redeployCible && (
+        <ConfirmationRedeploiement
+          machine={redeployCible}
+          nomOrganisation={redeployCible.organization_id ? orgs.find(o => o.id === redeployCible.organization_id)?.name : undefined}
+          onAnnuler={() => setRedeployCible(null)}
+          onConfirmer={confirmerRedeploiement}
+        />
       )}
 
       {/* ── Modale : confirmation suppression ─────────────────────────────── */}
