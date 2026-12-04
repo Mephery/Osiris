@@ -699,10 +699,28 @@ try {
     Write-Log "Mot de passe administrateur local defini ($($adminAccount.Name))"
 
     if ($mac) {
+        # Le mot de passe est DEJA change : un seul essai d'envoi le perdait a la
+        # moindre coupure (dongle USB defaillant, PCACME2602 le 04/12). On
+        # insiste ~10 min ; seul un refus d'OSIRIS (4xx) arrete tout de suite.
         $lapsBody = @{ password = $lapsPassword } | ConvertTo-Json
-        Invoke-WebRequest -Uri "$osirisUrl/machines/$mac/laps-password" `
-            -Method POST -Body $lapsBody -ContentType "application/json" `
-            -UseBasicParsing -TimeoutSec 10 | Out-Null
+        $lapsRecu = $false
+        $attentes = @(5, 10, 15, 30, 30, 60, 60, 120, 120, 150)
+        for ($i = 0; -not $lapsRecu; $i++) {
+            try {
+                Invoke-WebRequest -Uri "$osirisUrl/machines/$mac/laps-password" `
+                    -Method POST -Body $lapsBody -ContentType "application/json" `
+                    -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop | Out-Null
+                $lapsRecu = $true
+            } catch {
+                $code = 0
+                try { $code = [int]$_.Exception.Response.StatusCode } catch {}
+                if (($code -ge 400 -and $code -lt 500) -or $i -ge $attentes.Count) {
+                    throw "mot de passe change mais NON recu par OSIRIS ($i nouvel(s) essai(s)) : $_"
+                }
+                Write-Log "LAPS : OSIRIS injoignable ($_), nouvel essai dans $($attentes[$i]) s"
+                Start-Sleep -Seconds $attentes[$i]
+            }
+        }
         Write-Log "Mot de passe LAPS sauvegarde dans OSIRIS"
     }
     # Administrateur integre actif + mot de passe sauvegarde : on a un admin local
@@ -1306,9 +1324,25 @@ try {
     if (-not $adminAccount) { throw "Compte administrateur integre (RID 500) introuvable" }
     Set-LocalUser -Name $adminAccount.Name -Password $securePassword -ErrorAction Stop
 
+    # Mot de passe deja change : insister ~10 min plutot que le perdre sur une
+    # coupure (au demarrage, le reseau n'est pas toujours la). Un refus (4xx)
+    # d'OSIRIS ne changera pas en reessayant.
     $body = @{ password = $newPassword } | ConvertTo-Json
-    Invoke-RestMethod -Uri "$osirisUrl/machines/$mac/laps-password" -Method POST `
-        -ContentType "application/json" -Body $body -TimeoutSec 10 | Out-Null
+    $attentes = @(5, 10, 15, 30, 30, 60, 60, 120, 120, 150)
+    for ($i = 0; ; $i++) {
+        try {
+            Invoke-RestMethod -Uri "$osirisUrl/machines/$mac/laps-password" -Method POST `
+                -ContentType "application/json" -Body $body -TimeoutSec 15 | Out-Null
+            break
+        } catch {
+            $code = 0
+            try { $code = [int]$_.Exception.Response.StatusCode } catch {}
+            if (($code -ge 400 -and $code -lt 500) -or $i -ge $attentes.Count) {
+                throw "mot de passe change mais NON recu par OSIRIS : $_"
+            }
+            Start-Sleep -Seconds $attentes[$i]
+        }
+    }
 
     Write-EventLog -LogName Application -Source "OSIRIS" -EventId 1042 `
         -EntryType Information -Message "LAPS : mot de passe $($adminAccount.Name) renouvele." `
@@ -1466,7 +1500,7 @@ try {
 # moment, mais laisse un poste sans aucun mot de passe d'admin local connu
 # d'OSIRIS, et osiris-admin y reste. Sans ce controle, le poste sortait « ok »
 # et l'echec ne se lisait que dans le journal.
-Add-SmokeTest "Administrateur local (LAPS)" $script:localAdminReady $(if ($script:localAdminReady) { "mot de passe connu d'OSIRIS" } else { "echec : aucun admin local connu d'OSIRIS, osiris-admin conserve" })
+Add-SmokeTest "Administrateur local (LAPS)" $script:localAdminReady $(if ($script:localAdminReady) { "mot de passe connu d'OSIRIS" } else { "echec : seul admin local = osiris-admin, conserve avec le mot de passe de la fiche" })
 $script:smokeKo = @($smokeTests | Where-Object { -not $_.ok }).Count
 # Envoi du rapport a OSIRIS
 try {
@@ -1587,14 +1621,18 @@ Write-Log "===== DEPLOIEMENT TERMINE ====="
 # prochain boot (autologon coupe => plus personne connecte dessus), puis se supprime.
 # Restent uniquement : l'Administrateur integre (LAPS) + les comptes du domaine.
 # Garde-fou : on ne le fait que si un admin local de secours existe (voir LAPS).
+#
+# La connexion automatique, elle, se coupe dans TOUS les cas : garder le compte
+# ne justifie pas d'ouvrir seul une session administrateur a chaque demarrage
+# (mot de passe en clair dans le registre). Elle n'etait coupee qu'avec la
+# suppression : LAPS en echec => PC ouvert sur osiris-admin (PCACME2602, 04/12).
+$winlogon = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+Set-ItemProperty    -Path $winlogon -Name AutoAdminLogon -Value "0" -EA SilentlyContinue
+Remove-ItemProperty -Path $winlogon -Name DefaultPassword -EA SilentlyContinue
+Remove-ItemProperty -Path $winlogon -Name DefaultUserName -EA SilentlyContinue
+Remove-ItemProperty -Path $winlogon -Name AutoLogonCount  -EA SilentlyContinue
 if ($script:localAdminReady) {
     try {
-        $winlogon = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
-        Set-ItemProperty    -Path $winlogon -Name AutoAdminLogon -Value "0" -EA SilentlyContinue
-        Remove-ItemProperty -Path $winlogon -Name DefaultPassword -EA SilentlyContinue
-        Remove-ItemProperty -Path $winlogon -Name DefaultUserName -EA SilentlyContinue
-        Remove-ItemProperty -Path $winlogon -Name AutoLogonCount  -EA SilentlyContinue
-
         $cleanup = @'
 $ErrorActionPreference = "SilentlyContinue"
 $target = "osiris-admin"
