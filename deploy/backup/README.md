@@ -10,6 +10,11 @@ dépend de l'hyperviseur.
 
 ## Niveau 1 — l'archive quotidienne (ce dossier)
 
+> Sur une installation faite avec `deploy/manager/installer-manager.sh`, tout ce
+> qui suit est posé d'office (voir `deploy/manager/README.md`, « Sauvegarde et clé
+> de chiffrement ») ; les commandes ci-dessous restent pour une installation faite
+> à la main.
+
 ```bash
 sudo install -o root -g root -m 700 deploy/backup/osiris-backup.sh /usr/local/sbin/
 sudo install -o root -g root -m 644 deploy/backup/osiris-backup.{service,timer} /etc/systemd/system/

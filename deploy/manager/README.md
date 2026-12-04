@@ -64,6 +64,31 @@ sudo /opt/osiris/deploy/manager/installer-manager.sh verifier
 contrôle les services, la base, WinPE, et ce que voient les PC (script de
 démarrage servi par Caddy, `ipxe.efi`, `wimboot`).
 
+## Sauvegarde et clé de chiffrement
+
+L'installation pose d'office la sauvegarde de `deploy/backup` : une archive
+chaque nuit à 02:30 (base, `.env`, configuration), relue aussitôt, et une
+**répétition de restauration** chaque dimanche à 03:30, qui restaure pour de vrai
+dans une base jetable. Une première sauvegarde est faite à la fin de
+l'installation. Les réglages propres à l'installation sont dans
+`/etc/systemd/system/osiris-backup.service.d/installation.conf`.
+
+- **Volume dédié** : les archives vont dans `/srv/backup`. Si ce n'est pas un
+  disque à part, elles sont quand même faites, mais sur le disque système, et
+  disparaîtraient avec lui : l'installation et `verifier` le signalent. Monter un
+  disque dédié sur `/srv/backup` (option `nofail`), puis relancer l'installation.
+- **La clé de chiffrement** (`FERNET_KEY`) déchiffre tous les secrets gardés par
+  OSIRIS. Elle est dans chaque archive, donc sur ce serveur : la ranger aussi
+  AILLEURS, une fois, avec :
+
+  ```bash
+  sudo /opt/osiris/deploy/manager/installer-manager.sh cle-a-l-abri
+  ```
+
+  La commande l'affiche, demande de taper « oui » une fois la clé rangée (dans un
+  gestionnaire de mots de passe), puis efface l'écran. `verifier` compte la clé
+  comme un point à corriger tant que ce n'est pas fait.
+
 ## Mettre à jour, revenir en arrière
 
 Une installation tourne sur une **version publiée** (étiquette `2026.12.1`, voir

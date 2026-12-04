@@ -9,6 +9,7 @@
 #   installer-manager.sh verifier
 #   installer-manager.sh mettre-a-jour [version] [--forcer] [--oui]
 #   installer-manager.sh revenir [dossier de sauvegarde] [--oui]
+#   installer-manager.sh cle-a-l-abri
 #
 #   --adresse-pc <ip>        OSIRIS_IP : l'adresse a laquelle les PC joignent OSIRIS
 #   --adresse-admin <ip|nom> adresse de l'interface pour les administrateurs (HTTPS)
@@ -99,7 +100,7 @@ en_admin() { if [ "$ADMIN_UNIX" = root ]; then "$@"; else sudo -u "$ADMIN_UNIX" 
 
 paquets() {
     local liste=(git python3-venv postgresql redis-server caddy rsync curl acl openssl
-                 p7zip-full innoextract xorriso wimtools)
+                 p7zip-full innoextract xorriso wimtools zstd)
     [ "$MODE" = tout-en-un ] && liste+=(dnsmasq samba iputils-arping busybox)
     DEBIAN_FRONTEND=noninteractive apt-get update -q
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${liste[@]}"
@@ -397,13 +398,17 @@ installer() {
     etape "Acces des caches de site"; acces_caches
     etape "Services";              services
     etape "Frontal (Caddy)";       caddy_config
+    etape "Sauvegarde";            sauvegarde_quotidienne
+    if systemctl start osiris-backup.service; then vert "premiere sauvegarde faite et relue"
+    else rouge "la premiere sauvegarde a echoue : journalctl -u osiris-backup -n 40"; fi
 
     etape "Ensuite"
     echo "1. Ouvrir https://$ADRESSE_ADMIN (certificat interne de Caddy : l'accepter, ou en installer un)"
     echo "2. Se connecter : $EMAIL_ADMIN / le mot de passe de /root/osiris-mot-de-passe-initial,"
     echo "   le changer aussitot, puis supprimer ce fichier"
     echo "3. Televerser une ISO Windows (onglet Images) : OSIRIS en tire WinPE et l'image"
-    echo "4. Controle complet : sudo $DEPOT/deploy/manager/installer-manager.sh verifier"
+    echo "4. Mettre la cle de chiffrement a l'abri : sudo $DEPOT/deploy/manager/installer-manager.sh cle-a-l-abri"
+    echo "5. Controle complet : sudo $DEPOT/deploy/manager/installer-manager.sh verifier"
 }
 
 # Une installation tourne sur une version publiee (etiquette), detachee de toute
@@ -421,6 +426,60 @@ version_a_installer() {
     git -C "$DEPOT" rev-parse -q --verify "refs/tags/$cible" >/dev/null || refus "version $cible introuvable"
     en_admin git -C "$DEPOT" -c advice.detachedHead=false checkout --quiet "$cible"
     vert "version $cible (etiquette publiee)"
+}
+
+# Sauvegarde quotidienne et repetition de restauration hebdomadaire
+# (deploy/backup), posees d'office : une installation n'en avait aucune tant
+# qu'on ne les installait pas a la main. Reglages propres a l'installation dans
+# un fichier complementaire de systemd, regenere a chaque passage.
+sauvegarde_quotidienne() {
+    local exiger=1
+    install -o root -g root -m 700 "$DEPOT/deploy/backup/osiris-backup.sh" /usr/local/sbin/osiris-backup.sh
+    install -m 644 "$DEPOT/deploy/backup/osiris-backup.service" "$DEPOT/deploy/backup/osiris-backup.timer" \
+        "$DEPOT/deploy/backup/osiris-repetition.service" "$DEPOT/deploy/backup/osiris-repetition.timer" /etc/systemd/system/
+    install -d -m 700 /srv/backup
+    # Le script refuse d'ecrire ailleurs que sur un volume dedie : une archive sur
+    # le disque qu'elle sauvegarde disparait avec lui. Sans volume dedie, on
+    # l'accepte quand meme (mieux qu'aucune sauvegarde), et on le dit.
+    mountpoint -q /srv/backup || exiger=0
+    for u in osiris-backup osiris-repetition; do
+        install -d "/etc/systemd/system/$u.service.d"
+        cat > "/etc/systemd/system/$u.service.d/installation.conf" <<EOF
+# Ecrit par deploy/manager/installer-manager.sh : reglages de CETTE installation.
+# TABLES_VITALES : seulement les comptes ; une installation sans hyperviseur
+# (postes physiques) ferait echouer la repetition chaque semaine sur « hypervisor ».
+[Service]
+Environment=DEPOT=$DEPOT BASE=$(lire_env DB_NAME) DESTINATION=/srv/backup EXIGER_MONTAGE=$exiger TABLES_VITALES=user
+EOF
+    done
+    systemctl daemon-reload
+    systemctl enable --now osiris-backup.timer osiris-repetition.timer >/dev/null 2>&1
+    if [ "$exiger" = 0 ]; then
+        rouge "ATTENTION : /srv/backup n'est pas un volume dedie. Les sauvegardes vont sur le disque systeme et"
+        rouge "disparaitraient avec lui. Monter un disque dedie sur /srv/backup (option nofail), puis relancer l'installation."
+    fi
+    echo "sauvegarde chaque nuit (02:30) et repetition de restauration chaque dimanche (03:30)"
+}
+
+# La cle Fernet dechiffre tous les secrets en base (jonction au domaine, BitLocker,
+# LAPS, TOTP). Elle voyage avec chaque archive, sur le meme disque : la perdre avec
+# lui rend la base illisible. Une personne doit la ranger AILLEURS et le confirmer.
+cle_a_l_abri() {
+    [ "$(id -u)" = 0 ] || refus "a lancer avec sudo"
+    [ -f "$DEPOT/backend/.env" ] || refus "OSIRIS non installe ($DEPOT/backend/.env absent)"
+    etape "Cle de chiffrement d'OSIRIS"
+    echo "Elle dechiffre tous les secrets gardes par OSIRIS : mots de passe de jonction au"
+    echo "domaine, cles et PIN BitLocker, mots de passe administrateur local, 2FA."
+    echo "Elle est dans chaque sauvegarde, MAIS sur ce serveur : si son disque est perdu,"
+    echo "la cle l'est aussi. Rangez-la HORS de ce serveur (gestionnaire de mots de passe)."
+    echo
+    printf '  FERNET_KEY=%s\n\n' "$(lire_env FERNET_KEY)"
+    local r; read -r -p "Avez-vous range cette cle hors de ce serveur ? Tapez « oui » : " r
+    [ "$r" = oui ] || refus "cle non confirmee : relancer cette commande une fois la cle rangee"
+    install -d -m 755 /etc/osiris
+    date '+%F %T' > /etc/osiris/cle-a-l-abri; chmod 600 /etc/osiris/cle-a-l-abri
+    clear 2>/dev/null || true
+    vert "Merci : cle mise a l'abri le $(cat /etc/osiris/cle-a-l-abri). L'ecran a ete efface."
 }
 
 # ── Verification ────────────────────────────────────────────────────────────
@@ -457,6 +516,29 @@ verifier() {
         || pb "ipxe.efi absent de /srv/tftp" "relancer l'installation (etape demarrage reseau)"
     [ "$(sha256sum "$DEPOT/backend/static/wimboot" 2>/dev/null | cut -d' ' -f1)" = "$WIMBOOT_SHA256" ] && ok "wimboot verifie" \
         || pb "wimboot absent ou different" "relancer l'installation (etape demarrage reseau)"
+
+    etape "Sauvegarde"
+    local derniere age
+    if systemctl is-enabled -q osiris-backup.timer 2>/dev/null && systemctl is-enabled -q osiris-repetition.timer 2>/dev/null; then
+        ok "sauvegarde quotidienne et repetition hebdomadaire programmees"
+    else pb "sauvegarde non programmee" "relancer l'installation (etape Sauvegarde)"; fi
+    derniere=$(ls -1t /srv/backup/osiris-*.tar.zst 2>/dev/null | head -1)
+    if [ -z "$derniere" ]; then pb "aucune archive dans /srv/backup" "sudo systemctl start osiris-backup ; journalctl -u osiris-backup -n 40"
+    else
+        age=$(( ($(date +%s) - $(stat -c %Y "$derniere")) / 3600 ))
+        if [ "$age" -le 36 ]; then ok "derniere archive : il y a $age h ($(basename "$derniere"))"
+        else pb "derniere archive vieille de $age h" "journalctl -u osiris-backup -n 40"; fi
+    fi
+    case "$(systemctl show -p Result --value osiris-repetition.service 2>/dev/null)" in
+        success) if [ "$(systemctl show -p ExecMainExitTimestampMonotonic --value osiris-repetition.service)" != 0 ]; then
+                     ok "derniere repetition de restauration reussie"
+                 else ok "repetition de restauration pas encore passee (le dimanche)"; fi ;;
+        "") ;;
+        *) pb "la derniere repetition de restauration a echoue" "journalctl -u osiris-repetition -n 60" ;;
+    esac
+    mountpoint -q /srv/backup || printf '  \033[33m!!\033[0m   %s\n' "sauvegardes sur le disque systeme : monter un volume dedie sur /srv/backup"
+    if [ -f /etc/osiris/cle-a-l-abri ]; then ok "cle de chiffrement mise a l'abri le $(cat /etc/osiris/cle-a-l-abri)"
+    else pb "cle de chiffrement jamais mise a l'abri hors du serveur" "sudo $DEPOT/deploy/manager/installer-manager.sh cle-a-l-abri"; fi
 
     etape "Bilan"
     if [ $ko -eq 0 ]; then vert "Tout est en ordre."; else rouge "$ko point(s) a corriger, dans l'ordre ci-dessus."; fi
@@ -527,6 +609,7 @@ appliquer() {
     git_depot -c advice.detachedHead=false checkout --quiet "$1"
     python_et_frontend
     services
+    sauvegarde_quotidienne >/dev/null
 }
 
 # La version annoncee par l'API doit etre $1, et le reste doit repondre.
@@ -662,5 +745,6 @@ case "${1:-}" in
     verifier)      verifier ;;
     mettre-a-jour) shift; mettre_a_jour "$@" ;;
     revenir)       shift; revenir "$@" ;;
-    *) sed -n '5,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    cle-a-l-abri)  cle_a_l_abri ;;
+    *) sed -n '5,27p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
