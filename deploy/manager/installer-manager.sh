@@ -7,6 +7,8 @@
 #
 #   installer-manager.sh installer --adresse-pc <ip> --adresse-admin <ip|nom> [options]
 #   installer-manager.sh verifier
+#   installer-manager.sh mettre-a-jour [version] [--forcer] [--oui]
+#   installer-manager.sh revenir [dossier de sauvegarde] [--oui]
 #
 #   --adresse-pc <ip>        OSIRIS_IP : l'adresse a laquelle les PC joignent OSIRIS
 #   --adresse-admin <ip|nom> adresse de l'interface pour les administrateurs (HTTPS)
@@ -21,13 +23,26 @@
 #   --dns <ip,ip>            (tout-en-un) DNS donnes aux PC (ceux du domaine)
 #   --reseaux-admin <cidr,...>  reseaux autorises sur l'interface (defaut : prives)
 #   --email-admin <adresse>  compte administrateur initial (defaut admin@osiris.local)
+#   --version <version>      version a installer (defaut : la derniere publiee)
 #
 # Peut etre relance : rien n'est ecrase qui ne doive l'etre. Le .env existant, en
 # particulier, n'est JAMAIS regenere : il porte la cle qui dechiffre les mots de
 # passe en base.
 set -euo pipefail
 
+# La mise a jour remplace ce script pendant qu'il tourne, et bash lit ses scripts
+# au fil de l'execution : on se relance depuis une copie, que le changement de
+# version ne touchera pas.
+if { [ "${1:-}" = mettre-a-jour ] || [ "${1:-}" = revenir ]; } && [ -z "${OSIRIS_DEPUIS_COPIE:-}" ]; then
+    COPIE=$(mktemp /tmp/osiris-maj.XXXXXX)
+    cp "$0" "$COPIE"; chmod 700 "$COPIE"
+    OSIRIS_DEPUIS_COPIE=1 exec bash "$COPIE" "$@"
+fi
+
 DEPOT=/opt/osiris
+SAUVEGARDES=/var/backups/osiris
+JOURNAL_MAJ=/var/log/osiris-mises-a-jour.log
+GARDER_SAUVEGARDES=5
 ICI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Binaires de demarrage reseau, telecharges aux sources officielles et verifies.
@@ -43,7 +58,7 @@ vert()  { printf '\033[32m%s\033[0m\n' "$*"; }
 etape() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 refus() { rouge "REFUS : $*" >&2; exit 1; }
 
-ADRESSE_PC="" ADRESSE_ADMIN="" MODE=manager-seul CARTE="" DNS="" PASSERELLE=""
+ADRESSE_PC="" ADRESSE_ADMIN="" MODE=manager-seul CARTE="" DNS="" PASSERELLE="" VERSION_DEMANDEE=""
 RESEAUX_ADMIN="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16" EMAIL_ADMIN=admin@osiris.local
 
 lire_options() {
@@ -57,6 +72,7 @@ lire_options() {
             --dns)                DNS=$2; shift 2 ;;
             --reseaux-admin)      RESEAUX_ADMIN=${2//,/ }; shift 2 ;;
             --email-admin)        EMAIL_ADMIN=$2; shift 2 ;;
+            --version)            VERSION_DEMANDEE=$2; shift 2 ;;
             *) refus "option inconnue : $1" ;;
         esac
     done
@@ -165,7 +181,14 @@ python_et_frontend() {
     [ -x "$DEPOT/backend/venv/bin/python" ] || en_admin python3 -m venv "$DEPOT/backend/venv"
     en_admin "$DEPOT/backend/venv/bin/pip" install -q -r "$DEPOT/backend/requirements.lock"
     [ -f "$DEPOT/frontend/.env" ] || en_admin cp "$DEPOT/frontend/.env.example" "$DEPOT/frontend/.env"
-    ( cd "$DEPOT/frontend" && en_admin npm ci --silent && en_admin npm run build --silent >/dev/null )
+    # La sortie de la construction est gardee : en cas d'echec, elle seule dit
+    # pourquoi (sans elle, une mise a jour ratee n'affichait que « controle echoue »).
+    local journal_build; journal_build=$(mktemp /tmp/osiris-construction.XXXXXX)
+    if ! ( cd "$DEPOT/frontend" && en_admin npm ci --silent && en_admin npm run build ) >"$journal_build" 2>&1; then
+        tail -25 "$journal_build" >&2
+        refus "construction de l'interface impossible (journal complet : $journal_build)"
+    fi
+    rm -f "$journal_build"
     # Le code doit etre lisible par le compte de service.
     find "$DEPOT/backend" -path "$DEPOT/backend/venv" -prune -o ! -name .env -type f ! -perm -o=r -print0 \
         | xargs -0 -r chmod o+r
@@ -359,6 +382,7 @@ installer() {
     lire_options "$@"
     [ "$(id -u)" = 0 ] || refus "a lancer avec sudo"
     [ "$ICI" = "$DEPOT/deploy/manager" ] || refus "le depot doit etre clone en $DEPOT (les services y sont attaches)"
+    etape "Version";               version_a_installer
     etape "Paquets";               paquets
     etape "Compte de service";     compte_de_service
     etape "Python et interface";   python_et_frontend
@@ -380,6 +404,23 @@ installer() {
     echo "   le changer aussitot, puis supprimer ce fichier"
     echo "3. Televerser une ISO Windows (onglet Images) : OSIRIS en tire WinPE et l'image"
     echo "4. Controle complet : sudo $DEPOT/deploy/manager/installer-manager.sh verifier"
+}
+
+# Une installation tourne sur une version publiee (etiquette), detachee de toute
+# branche : c'est ce qui permet ensuite « mettre-a-jour » et « revenir ». Juste
+# apres le git clone, le depot est sur la branche principale, qui porte aussi le
+# travail en cours : on le place sur la derniere version publiee, ou sur celle
+# demandee par --version.
+version_a_installer() {
+    local branche cible
+    branche=$(git -C "$DEPOT" symbolic-ref -q --short HEAD || true)
+    [ -n "$branche" ] || { echo "version $(cat "$DEPOT/VERSION" 2>/dev/null) deja choisie (depot detache)"; return; }
+    git -C "$DEPOT" fetch --quiet --tags origin || true
+    cible=${VERSION_DEMANDEE:-$(git -C "$DEPOT" tag -l '20[0-9][0-9].*' | sort -V | tail -1)}
+    [ -n "$cible" ] || refus "aucune version publiee trouvee dans le depot (etiquettes 20xx.xx.x)"
+    git -C "$DEPOT" rev-parse -q --verify "refs/tags/$cible" >/dev/null || refus "version $cible introuvable"
+    en_admin git -C "$DEPOT" -c advice.detachedHead=false checkout --quiet "$cible"
+    vert "version $cible (etiquette publiee)"
 }
 
 # ── Verification ────────────────────────────────────────────────────────────
@@ -422,8 +463,204 @@ verifier() {
     [ $ko -eq 0 ]
 }
 
+# ── Mise a jour et retour arriere ───────────────────────────────────────────
+#
+# Une mise a jour passe d'une version publiee (etiquette 2026.12.1) a une autre :
+# sauvegarde, changement de version, dependances, interface, redemarrage (la base
+# se met a niveau au demarrage de l'API), controle. Si le controle echoue, le
+# retour arriere est automatique : code ET base d'avant. Une migration ne se
+# defait pas : revenir, c'est restaurer la base sauvegardee juste avant, dans une
+# base recreee a neuf (restaurer par-dessus laisserait les tables ajoutees par la
+# nouvelle version, et la mise a jour suivante echouerait sur elles).
+
+journal_maj() { echo "$(date '+%F %T') $*" >> "$JOURNAL_MAJ"; }
+
+# Lance une fonction dans un sous-shell ou l'arret sur erreur reste actif, et met
+# son code dans RC. A appeler comme une commande ordinaire, JAMAIS dans un « if »
+# ni apres « || » : bash y desactive set -e pour tout ce qui est appele, sous-shells
+# compris. Une construction ratee passerait alors sans bruit, et le controle
+# pourrait conclure a tort au succes (verifie : deploy/manager/README.md).
+lancer() { set +e; ( set -e; "$@" ); RC=$?; set -e; }
+appliquer_et_controler() { appliquer "$1"; controler "$1"; }
+git_depot() { en_admin git -C "$DEPOT" "$@"; }
+version_installee() { cat "$DEPOT/VERSION" 2>/dev/null | tr -d '[:space:]' || true; }
+versions_publiees() { git_depot tag -l '20[0-9][0-9].*' | sort -V; }
+plus_recente() { printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1; }
+
+confirmer() {
+    [ "${OUI:-0}" = 1 ] && return 0
+    local r; read -r -p "$1 [o/N] " r
+    [[ "$r" =~ ^[oO]$ ]] || refus "abandon : rien n'a ete modifie"
+}
+
+deploiements_en_cours() {
+    sudo -u postgres psql -d "$(lire_env DB_NAME)" -tAc \
+        "SELECT count(*) FROM machine WHERE status = 'deploying'" 2>/dev/null | tr -d '[:space:]'
+}
+
+# Notes des versions apres $1 jusqu'a $2 incluse, lues dans la version cible.
+notes_entre() {
+    git_depot show "$2:NOTES-DE-VERSION.md" 2>/dev/null | awk -v depuis="## $1" '
+        /^## / { if (index($0, depuis) == 1) exit; dedans = 1 }
+        dedans { print }'
+}
+
+sauvegarder() {
+    local version=$1 commit=$2 dossier base taille libre
+    base=$(lire_env DB_NAME)
+    dossier="$SAUVEGARDES/$(date +%Y%m%d-%H%M%S)-$version"
+    install -d -m 700 "$SAUVEGARDES" "$dossier"
+    taille=$(sudo -u postgres psql -tAc "SELECT pg_database_size('$base')" | tr -d '[:space:]')
+    libre=$(( $(df --output=avail -B1 "$SAUVEGARDES" | tail -1) ))
+    [ "$libre" -gt $(( taille * 2 + 1073741824 )) ] \
+        || refus "place insuffisante dans $SAUVEGARDES pour sauvegarder la base ($taille octets) : rien n'a ete modifie"
+    sudo -u postgres pg_dump -Fc "$base" > "$dossier/base.dump" || refus "sauvegarde de la base impossible : rien n'a ete modifie"
+    cp -p "$DEPOT/backend/.env" "$dossier/env"
+    echo "$version" > "$dossier/version"
+    echo "$commit" > "$dossier/commit"
+    chmod 600 "$dossier"/*
+    echo "$dossier"
+}
+
+# Passe le depot sur $1 (etiquette ou commit), reinstalle, redemarre.
+appliquer() {
+    git_depot -c advice.detachedHead=false checkout --quiet "$1"
+    python_et_frontend
+    services
+}
+
+# La version annoncee par l'API doit etre $1, et le reste doit repondre.
+controler() {
+    local attendue=$1 sante pc
+    sante=$(curl -sf http://127.0.0.1:8000/health) || { rouge "l'API ne repond pas"; return 1; }
+    python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s.get("db")=="ok" and s.get("version")==sys.argv[1] else 1)' \
+        "$attendue" <<<"$sante" || { rouge "l'API repond, mais pas comme attendu : $sante"; return 1; }
+    systemctl is-active -q osiris-worker || { rouge "le worker ne tourne pas"; return 1; }
+    pc=$(lire_env OSIRIS_IP)
+    curl -sf --max-time 5 "http://$pc/boot" | grep -q '#!ipxe' || { rouge "http://$pc/boot ne repond plus"; return 1; }
+    vert "controle reussi : version $attendue en service"
+}
+
+restaurer() {
+    local dossier=$1 version commit base proprietaire
+    version=$(cat "$dossier/version"); commit=$(cat "$dossier/commit")
+    base=$(lire_env DB_NAME); proprietaire=$(lire_env DB_USER)
+    etape "Retour a la version $version"
+    # La sauvegarde est lue par root (dossier en 700) et passee a pg_restore sur
+    # son entree : sous le compte postgres, il ne peut pas l'ouvrir. Et on verifie
+    # qu'elle se relit AVANT de detruire la base : constate sur le banc, un dump
+    # illisible decouvert apres le dropdb laissait OSIRIS sans base.
+    sudo -u postgres pg_restore --list < "$dossier/base.dump" >/dev/null \
+        || { rouge "sauvegarde illisible : $dossier/base.dump ; rien n'a ete modifie"; return 1; }
+    systemctl stop osiris-api osiris-worker
+    git_depot -c advice.detachedHead=false checkout --quiet "$commit"
+    sudo -u postgres psql -q -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$base' AND pid <> pg_backend_pid()" >/dev/null
+    sudo -u postgres dropdb "$base"
+    sudo -u postgres createdb -O "$proprietaire" "$base"
+    sudo -u postgres pg_restore --exit-on-error -d "$base" < "$dossier/base.dump"
+    python_et_frontend
+    services
+    controler "$version"
+}
+
+lire_options_maj() {
+    CIBLE="" FORCER=0 OUI=0 DOSSIER=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --forcer) FORCER=1; shift ;;
+            --oui)    OUI=1; shift ;;
+            -*)       refus "option inconnue : $1" ;;
+            *)        CIBLE=$1; DOSSIER=$1; shift ;;
+        esac
+    done
+}
+
+mettre_a_jour() {
+    lire_options_maj "$@"
+    [ "$(id -u)" = 0 ] || refus "a lancer avec sudo"
+    [ -f "$DEPOT/backend/.env" ] || refus "OSIRIS non installe ($DEPOT/backend/.env absent)"
+    local actuelle commit dossier
+    actuelle=$(version_installee); commit=$(git_depot rev-parse HEAD)
+    # Garde-fou : une mise a jour part d'une version publiee, jamais d'un depot de
+    # developpement. Une installation est DETACHEE sur une etiquette ; un depot de
+    # developpement est sur une branche, et peut se trouver pile sur une etiquette
+    # le jour d'une publication : la seule etiquette ne suffit pas a les distinguer.
+    local branche; branche=$(git_depot symbolic-ref -q --short HEAD || true)
+    [ -z "$branche" ] \
+        || refus "ce depot est sur la branche « $branche » : c'est un depot de developpement, pas une installation. Mise a jour refusee (elle y basculerait le travail en cours sur une autre version)."
+    [ "$(git_depot tag --points-at HEAD -l "$actuelle")" = "$actuelle" ] \
+        || refus "ce serveur n'est pas sur une version publiee (version $actuelle, commit ${commit:0:7}) : mise a jour refusee. Un depot de developpement ne se met pas a jour par cette commande."
+    [ -z "$(git_depot status --porcelain --untracked-files=no)" ] \
+        || refus "des fichiers d'OSIRIS ont ete modifies a la main (git -C $DEPOT status) : mise a jour refusee pour ne pas les perdre"
+
+    etape "Versions disponibles"
+    git_depot fetch --quiet --tags origin || refus "impossible de joindre le depot d'OSIRIS (git fetch) : verifier l'acces a Internet"
+    [ -n "$CIBLE" ] || CIBLE=$(versions_publiees | tail -1)
+    git_depot rev-parse -q --verify "refs/tags/$CIBLE" >/dev/null || refus "version $CIBLE introuvable. Versions publiees : $(versions_publiees | tr '\n' ' ')"
+    if [ "$CIBLE" = "$actuelle" ]; then vert "OSIRIS est deja en version $actuelle : rien a faire."; return 0; fi
+    [ "$(plus_recente "$actuelle" "$CIBLE")" = "$CIBLE" ] \
+        || refus "$CIBLE est plus ancienne que la version installee ($actuelle) : pour revenir en arriere, utiliser « revenir »"
+    echo "Installee : $actuelle    Cible : $CIBLE"
+    etape "Ce qui change"
+    notes_entre "$actuelle" "$CIBLE" | sed 's/^/  /'
+
+    local n; n=$(deploiements_en_cours)
+    if [ "${n:-0}" -gt 0 ] && [ "$FORCER" = 0 ]; then
+        refus "$n deploiement(s) en cours : l'API redemarre pendant la mise a jour et ils perdraient le contact. Attendre, ou relancer avec --forcer."
+    fi
+    confirmer "Mettre OSIRIS a jour de $actuelle vers $CIBLE ? (sauvegarde avant, retour arriere automatique si le controle echoue)"
+
+    etape "Sauvegarde"
+    dossier=$(sauvegarder "$actuelle" "$commit")
+    vert "base, .env et version de depart sauvegardes dans $dossier"
+    journal_maj "debut $actuelle -> $CIBLE (sauvegarde $dossier)"
+
+    etape "Passage en version $CIBLE"
+    lancer appliquer_et_controler "$CIBLE"
+    if [ "$RC" -eq 0 ]; then
+        journal_maj "reussie $actuelle -> $CIBLE"
+        etape "Termine"
+        vert "OSIRIS est en version $CIBLE."
+        echo "Sauvegarde gardee : $dossier"
+        echo "Pour revenir a $actuelle : sudo $DEPOT/deploy/manager/installer-manager.sh revenir"
+        ls -1dt "$SAUVEGARDES"/*/ 2>/dev/null | tail -n +$((GARDER_SAUVEGARDES + 1)) | xargs -r rm -rf
+    else
+        rouge "La version $CIBLE ne passe pas le controle : retour automatique a $actuelle."
+        journal_maj "echec $actuelle -> $CIBLE, retour automatique"
+        lancer restaurer "$dossier"
+        if [ "$RC" -eq 0 ]; then
+            journal_maj "retour a $actuelle reussi"
+            refus "mise a jour annulee : OSIRIS est revenu en version $actuelle, base comprise. Detail de l'echec ci-dessus ; journal : $JOURNAL_MAJ"
+        fi
+        journal_maj "RETOUR ECHOUE vers $actuelle"
+        refus "le retour automatique a echoue aussi. Sauvegarde intacte : $dossier (base.dump, env, commit). Ne rien relancer avant d'avoir lu : journalctl -u osiris-api -n 80"
+    fi
+}
+
+revenir() {
+    lire_options_maj "$@"
+    [ "$(id -u)" = 0 ] || refus "a lancer avec sudo"
+    local dossier=${DOSSIER:-$(ls -1dt "$SAUVEGARDES"/*/ 2>/dev/null | head -1)}
+    dossier=${dossier%/}
+    [ -n "$dossier" ] && [ -f "$dossier/base.dump" ] || refus "aucune sauvegarde de mise a jour dans $SAUVEGARDES"
+    echo "Sauvegarde : $dossier"
+    echo "Version    : $(cat "$dossier/version") (installee maintenant : $(version_installee))"
+    echo "Attention : la base revient a son etat du $(stat -c %y "$dossier/base.dump" | cut -d. -f1) ; tout ce qui a ete fait depuis sera perdu."
+    confirmer "Revenir a cette sauvegarde ?"
+    journal_maj "retour demande vers $(cat "$dossier/version") ($dossier)"
+    lancer restaurer "$dossier"
+    if [ "$RC" -eq 0 ]; then
+        journal_maj "retour reussi vers $(cat "$dossier/version")"
+    else
+        journal_maj "RETOUR ECHOUE ($dossier)"
+        refus "retour echoue. Sauvegarde intacte : $dossier ; journalctl -u osiris-api -n 80"
+    fi
+}
+
 case "${1:-}" in
-    installer) shift; installer "$@" ;;
-    verifier)  verifier ;;
-    *) sed -n '5,22p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    installer)     shift; installer "$@" ;;
+    verifier)      verifier ;;
+    mettre-a-jour) shift; mettre_a_jour "$@" ;;
+    revenir)       shift; revenir "$@" ;;
+    *) sed -n '5,26p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

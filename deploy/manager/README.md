@@ -64,6 +64,46 @@ sudo /opt/osiris/deploy/manager/installer-manager.sh verifier
 contrôle les services, la base, WinPE, et ce que voient les PC (script de
 démarrage servi par Caddy, `ipxe.efi`, `wimboot`).
 
+## Mettre à jour, revenir en arrière
+
+Une installation tourne sur une **version publiée** (étiquette `2026.12.1`, voir
+`NOTES-DE-VERSION.md`) : l'installeur s'y place tout seul après le `git clone`
+(la dernière publiée, ou `--version 2026.12.1`).
+
+```bash
+sudo /opt/osiris/deploy/manager/installer-manager.sh mettre-a-jour            # vers la dernière publiée
+sudo /opt/osiris/deploy/manager/installer-manager.sh mettre-a-jour 2026.12.2  # vers une version précise
+sudo /opt/osiris/deploy/manager/installer-manager.sh revenir                  # retour à la dernière sauvegarde
+```
+
+`mettre-a-jour` :
+
+1. refuse si des fichiers d'OSIRIS ont été modifiés à la main, si la version
+   demandée est plus ancienne (c'est le rôle de `revenir`), si le dépôt est sur
+   une branche (dépôt de développement, pas une installation), ou si un
+   déploiement est en cours (sauf `--forcer`) ;
+2. affiche ce qui change (notes des versions concernées) et demande confirmation
+   (`--oui` pour ne pas la demander) ;
+3. sauvegarde la base, `backend/.env` et la version de départ dans
+   `/var/backups/osiris/<date>-<version>/` (les 5 dernières sont gardées) ;
+4. passe à la version, réinstalle les dépendances figées, reconstruit
+   l'interface, redémarre ; la base se met à niveau au démarrage de l'API ;
+5. contrôle : API saine, base joignable, version annoncée = version demandée,
+   worker actif, script de démarrage des PC servi. **Si le contrôle échoue, le
+   retour est automatique** : code et base d'avant.
+
+`revenir` restaure le code ET la base de la sauvegarde : tout ce qui a été fait
+dans OSIRIS depuis la mise à jour est perdu (la commande le dit avant de
+demander confirmation). La base est recréée à neuf avant restauration : restaurer
+par-dessus laisserait les tables ajoutées par la version plus récente, et la mise
+à jour suivante échouerait sur elles.
+
+Tout est consigné dans `/var/log/osiris-mises-a-jour.log`.
+
+Non couvert pour l'instant : un changement du modèle `Caddyfile.example` ou de la
+configuration réseau entre deux versions n'est pas appliqué par la mise à jour
+(relancer `installer` avec les mêmes options l'applique).
+
 ## D'où viennent iPXE et wimboot
 
 Ni l'un ni l'autre n'est dans le dépôt. Le script les télécharge aux sources
