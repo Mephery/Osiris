@@ -16,9 +16,11 @@ export interface ActionMenu {
   titre?: string
 }
 
-export default function MenuBouton({ etiquette, titre, actions, classeBouton = 'osiris-btn-contour', aDroite = true }: {
+export default function MenuBouton({ etiquette, titre, nom, actions, classeBouton = 'osiris-btn-contour', aDroite = true }: {
   etiquette: ReactNode
   titre?: string
+  /** Nom lu par les lecteurs d'écran quand l'étiquette n'est qu'un symbole (« ⋯ »). */
+  nom?: string
   actions: ActionMenu[]
   classeBouton?: string
   aDroite?: boolean
@@ -44,7 +46,7 @@ export default function MenuBouton({ etiquette, titre, actions, classeBouton = '
   )
   return (
     <div ref={boite} className="relative inline-block">
-      <button type="button" className={classeBouton} title={titre} aria-haspopup="menu" aria-expanded={ouvert}
+      <button type="button" className={classeBouton} title={titre} aria-label={nom} aria-haspopup="menu" aria-expanded={ouvert}
         onClick={() => setOuvert(o => !o)}>{etiquette}</button>
       {ouvert && (
         <div role="menu" className={`osiris-menu ${aDroite ? 'right-0' : 'left-0'}`}>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
+import { etatLigne } from './etatLigne'
 import MenuBouton from './MenuBouton'
-import { libelleStatut } from './statuts'
 import ConfirmationRedeploiement from './ConfirmationRedeploiement'
 import { NOUVELLE, aDesModifications, ranger, reprendre, type Brouillons } from './brouillon'
 import { copiable, copierFiche } from './copieFiche'
@@ -17,7 +17,7 @@ import type {
 import { IMAGE_STATUS, EMPTY_FORM, authHeader } from './types'
 import { lireReponse } from './api'
 import {
-  IcoOsiris, IcoRefresh, IcoSearch, IcoPencil, IcoCopy, IcoChevDown, IcoX, IcoChevRight, IcoGear,
+  IcoOsiris, IcoSearch, IcoPencil, IcoChevDown, IcoChevUp, IcoX, IcoGear,
   IcoSun, IcoMoon,
 } from './icons'
 import { applyTheme, preferredTheme, type Theme } from './theme'
@@ -37,7 +37,7 @@ import { ResumeProfil } from './ResumeProfil'
 import { SectionZabbix } from './SectionZabbix'
 import { choixEffectif, choixPossible, decrireResultat, type ChoixZabbix, type EtatZabbix } from './zabbixRetrait'
 import { CreationVm } from './CreationVm'
-import { comparerDatesDeploiement, correspondDate, correspondProfil, correspondType, raisonATraiter, resteATraiter } from './filtresMachines'
+import { comparerDatesDeploiement, correspondDate, correspondProfil, correspondType, resteATraiter } from './filtresMachines'
 import { profilParDefaut } from './vmForm'
 import { fermerSiClicDehors } from './clicDehors'
 
@@ -87,6 +87,8 @@ export default function App() {
   const [brouillonRepris, setBrouillonRepris] = useState(false)
   // Nom de la fiche recopiée dans le formulaire de création (null = création normale).
   const [copieDe, setCopieDe]           = useState<string | null>(null)
+  // Filtres secondaires de la liste (OS, type, profil, date) dépliés.
+  const [plusDeFiltres, setPlusDeFiltres] = useState(false)
   const [submitError, setSubmitError]   = useState<string | null>(null)
   const [driverPacks, setDriverPacks]   = useState<DriverPack[]>([])
 
@@ -1025,7 +1027,7 @@ export default function App() {
       {/* ── En-tête ────────────────────────────────────────────────────────── */}
       <header className="osiris-header sticky top-0 z-10 backdrop-blur-sm border-b border-slate-800/60">
         {/* ── Barre supérieure ─────────────────────────────────────────── */}
-        <div className="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
+        <div className="max-w-[1600px] mx-auto px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-6">
             <div className="osiris-logo-shine flex items-center gap-2.5">
               <IcoOsiris cls="w-8 h-6 text-blue-500" />
@@ -1049,7 +1051,7 @@ export default function App() {
           </div>
         </div>
         {/* ── Onglets ──────────────────────────────────────────────────── */}
-        <div className="max-w-7xl mx-auto px-6 flex items-center gap-0 border-t border-slate-800/40 overflow-x-auto">
+        <div className="max-w-[1600px] mx-auto px-6 flex items-center gap-0 border-t border-slate-800/40 overflow-x-auto">
           {([
             { id: 'machines'       as const, label: 'Machines',        adminOnly: false },
             { id: 'dashboard'      as const, label: 'Tableau de bord',  adminOnly: false },
@@ -1069,7 +1071,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-6 py-8 space-y-8">
+      <div className="max-w-[1600px] mx-auto px-6 py-8 space-y-8">
 
         {/* ── Onglet Administration ────────────────────────────────────────── */}
         {activeTab === 'admin' && auth.role === 'admin' && (
@@ -1441,70 +1443,87 @@ export default function App() {
               )}
             </div>
           </div>
-          {/* Filtres : une ligne à part, sous les actions */}
-          <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative">
-                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none"><IcoSearch cls="w-3 h-3" /></span>
-                <input type="text" placeholder="Rechercher…" value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  className="osiris-input text-xs pl-7 w-44" />
-              </div>
-              <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="osiris-input text-xs w-36">
-                <option value="">Tous les statuts</option>
-                <option value="pending">En attente</option>
-                <option value="deploying">En cours</option>
-                <option value="deployed">Déployées</option>
-                <option value="failed">Échec</option>
-              </select>
-              <select value={osFilter} onChange={e => setOsFilter(e.target.value)} className="osiris-input text-xs w-32">
-                <option value="">Tous les OS</option>
-                <option value="windows">Windows</option>
-                <option value="ubuntu">Ubuntu</option>
-                <option value="debian">Debian</option>
-              </select>
-              <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} className="osiris-input text-xs w-40">
-                <option value="">Physiques et VM</option>
-                <option value="physique">Physiques</option>
-                <option value="vm">VM</option>
-                {hypervisors.map(h => <option key={h.id} value={`hv:${h.id}`}>VM · {h.name}</option>)}
-              </select>
-              <select value={profilFilter} onChange={e => setProfilFilter(e.target.value)} className="osiris-input text-xs w-44">
-                <option value="">Tous les profils</option>
-                <option value="aucun">Sans profil</option>
-                {profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-              <select value={dateFilter} onChange={e => setDateFilter(e.target.value)} className="osiris-input text-xs w-40">
-                <option value="">Déployées : toutes</option>
-                <option value="jour">Aujourd'hui</option>
-                <option value="semaine">Cette semaine</option>
-                <option value="mois">Ce mois-ci</option>
-                <option value="ancien">Il y a plus d'un mois</option>
-                <option value="jamais">Jamais déployées</option>
-              </select>
-              <select value={selectedOrg ?? ''} onChange={(e) => setSelectedOrg(e.target.value ? Number(e.target.value) : null)} className="osiris-input text-xs w-44">
-                <option value="">Tous les clients</option>
-                {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
-              <button onClick={() => setATraiterFilter(f => !f)}
-                className={`osiris-btn text-xs ${aTraiterFilter ? 'border-amber-600 text-amber-400' : statCounts.aTraiter ? 'text-amber-500' : 'text-slate-500'}`}
-                title="En échec, VM sans nouvelles depuis 30 min, déploiement bloqué depuis 2 h, ou tests en échec (hors accès internet)">
-                À traiter ({statCounts.aTraiter})
-              </button>
-              {hasActiveFilter && (
-                <button onClick={resetFilters} className="osiris-btn-ghost text-xs text-slate-500">
-                  Réinitialiser
-                </button>
-              )}
-          </div>
-          {!loading && !error && machines.length > 0 && (
-            <div className="flex items-center gap-4">
-              {statCounts.deployed  > 0 && <button onClick={() => setStatusFilter(s => s === 'deployed'  ? '' : 'deployed')}  className={`inline-flex items-center gap-1.5 text-[10px] font-mono transition-colors ${statusFilter === 'deployed'  ? 'text-emerald-400' : 'text-emerald-700 hover:text-emerald-500'}`}><span className="w-1.5 h-1.5 rounded-full bg-emerald-600 inline-block" />{statCounts.deployed}  déployé{statCounts.deployed  !== 1 ? 's' : ''}</button>}
-              {statCounts.deploying > 0 && <button onClick={() => setStatusFilter(s => s === 'deploying' ? '' : 'deploying')} className={`inline-flex items-center gap-1.5 text-[10px] font-mono transition-colors ${statusFilter === 'deploying' ? 'text-blue-400'    : 'text-blue-700    hover:text-blue-500'}`}  ><span className="w-1.5 h-1.5 rounded-full bg-blue-500  inline-block animate-pulse" />{statCounts.deploying} en cours</button>}
-              {statCounts.failed    > 0 && <button onClick={() => setStatusFilter(s => s === 'failed'    ? '' : 'failed')}    className={`inline-flex items-center gap-1.5 text-[10px] font-mono transition-colors ${statusFilter === 'failed'    ? 'text-red-400'     : 'text-red-800     hover:text-red-500'}`}    ><span className="w-1.5 h-1.5 rounded-full bg-red-500   inline-block" />{statCounts.failed}    échec{statCounts.failed    !== 1 ? 's' : ''}</button>}
-              {statCounts.pending   > 0 && <button onClick={() => setStatusFilter(s => s === 'pending'   ? '' : 'pending')}   className={`inline-flex items-center gap-1.5 text-[10px] font-mono transition-colors ${statusFilter === 'pending'   ? 'text-slate-300'   : 'text-slate-700   hover:text-slate-400'}`}  ><span className="w-1.5 h-1.5 rounded-full bg-slate-500 inline-block" />{statCounts.pending}   en attente</button>}
-              {statCounts.aTraiter > 0 && <button onClick={() => setATraiterFilter(f => !f)} className={`inline-flex items-center gap-1.5 text-[10px] font-mono transition-colors ${aTraiterFilter ? 'text-amber-400' : 'text-amber-700 hover:text-amber-500'}`}><span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />{statCounts.aTraiter} à traiter</button>}
-            </div>
-          )}
+          {/* Filtres (tour UX M7) : les états en puces de comptage cliquables, la
+              recherche et le client à côté ; OS, type, profil et date derrière
+              « Plus de filtres », ouvert d'office dès que l'un d'eux est actif. */}
+          {(() => {
+            const secondaires = [osFilter, typeFilter, profilFilter, dateFilter].filter(Boolean).length
+            const ouverts = plusDeFiltres || secondaires > 0
+            const puces: { id: string; libelle: string; n: number; ton?: string }[] = [
+              { id: '', libelle: 'Toutes', n: machines.length },
+              { id: 'aTraiter', libelle: 'À traiter', n: statCounts.aTraiter, ton: 'attention' },
+              { id: 'deploying', libelle: 'En cours', n: statCounts.deploying },
+              { id: 'failed', libelle: 'Échecs', n: statCounts.failed, ton: 'echec' },
+              { id: 'pending', libelle: 'En attente', n: statCounts.pending },
+              { id: 'deployed', libelle: 'Déployées', n: statCounts.deployed },
+            ]
+            const active = aTraiterFilter ? 'aTraiter' : statusFilter
+            const choisir = (id: string) => {
+              if (id === 'aTraiter') { setStatusFilter(''); setATraiterFilter(f => !f) }
+              else { setATraiterFilter(false); setStatusFilter(f => (f === id ? '' : id)) }
+            }
+            return (
+              <>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {puces.filter(p => p.id === '' || p.n > 0).map(p => (
+                    <button key={p.id || 'toutes'} type="button" onClick={() => choisir(p.id)} aria-pressed={active === p.id}
+                      className={`osiris-puce${p.ton ? ' osiris-puce--' + p.ton : ''}`}
+                      title={p.id === 'aTraiter' ? 'En échec, VM sans nouvelles depuis 30 min, déploiement bloqué depuis 2 h, ou tests en échec (hors accès internet)' : undefined}>
+                      {p.libelle} <b>{p.n}</b>
+                    </button>
+                  ))}
+                  <div className="flex items-center gap-2 flex-wrap ml-auto">
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none"><IcoSearch cls="w-3 h-3" /></span>
+                      <input type="text" placeholder="Rechercher…" value={search} aria-label="Rechercher une machine"
+                        onChange={e => setSearch(e.target.value)}
+                        className="osiris-input text-xs pl-7 w-40" />
+                    </div>
+                    <select value={selectedOrg ?? ''} aria-label="Client" onChange={(e) => setSelectedOrg(e.target.value ? Number(e.target.value) : null)} className="osiris-input text-xs w-44">
+                      <option value="">Tous les clients</option>
+                      {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                    </select>
+                    <button type="button" onClick={() => setPlusDeFiltres(o => !o)} aria-expanded={ouverts}
+                      className="osiris-btn-contour text-xs">
+                      Plus de filtres{secondaires ? ` (${secondaires})` : ''} {ouverts ? <IcoChevUp /> : <IcoChevDown />}
+                    </button>
+                    {hasActiveFilter && (
+                      <button onClick={resetFilters} className="osiris-btn-ghost text-xs px-2">Effacer</button>
+                    )}
+                  </div>
+                </div>
+                {ouverts && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <select value={osFilter} aria-label="Système" onChange={e => setOsFilter(e.target.value)} className="osiris-input text-xs w-36">
+                      <option value="">Tous les OS</option>
+                      <option value="windows">Windows</option>
+                      <option value="ubuntu">Ubuntu</option>
+                      <option value="debian">Debian</option>
+                    </select>
+                    <select value={typeFilter} aria-label="Type de machine" onChange={e => setTypeFilter(e.target.value)} className="osiris-input text-xs w-44">
+                      <option value="">Physiques et VM</option>
+                      <option value="physique">Physiques</option>
+                      <option value="vm">VM</option>
+                      {hypervisors.map(h => <option key={h.id} value={`hv:${h.id}`}>VM · {h.name}</option>)}
+                    </select>
+                    <select value={profilFilter} aria-label="Profil" onChange={e => setProfilFilter(e.target.value)} className="osiris-input text-xs w-52">
+                      <option value="">Tous les profils</option>
+                      <option value="aucun">Sans profil</option>
+                      {profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                    <select value={dateFilter} aria-label="Date de déploiement" onChange={e => setDateFilter(e.target.value)} className="osiris-input text-xs w-60">
+                      <option value="">Déployées : toutes dates</option>
+                      <option value="jour">Déployées aujourd'hui</option>
+                      <option value="semaine">Déployées cette semaine</option>
+                      <option value="mois">Déployées ce mois-ci</option>
+                      <option value="ancien">Déployées il y a plus d'un mois</option>
+                      <option value="jamais">Jamais déployées</option>
+                    </select>
+                  </div>
+                )}
+              </>
+            )
+          })()}
         </div>
 
         {/* ── Tableau des machines ─────────────────────────────────────────── */}
@@ -1524,7 +1543,7 @@ export default function App() {
         )}
 
         {!loading && !error && (
-          <div className="osiris-table-wrap osiris-table-scroll overflow-x-auto">
+          <div className="osiris-table-wrap max-lg:overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-800/80">
@@ -1538,9 +1557,9 @@ export default function App() {
                   {([
                     { label: "Nom d'hôte",   key: 'hostname' as const },
                     { label: "Adresse MAC",  key: 'mac'      as const },
-                    { label: "Client / Org", key: 'client'   as const },
+                    { label: "Client",       key: 'client'   as const },
                     { label: "OS",           key: 'os'       as const },
-                    { label: "Statut",       key: 'status'   as const },
+                    { label: "État",         key: 'status'   as const },
                     { label: "Actions", key: null },
                   ]).map(col => (
                     <th key={col.label} className="osiris-table-sticky-th text-left px-4 py-3 text-[10px] font-semibold uppercase tracking-widest text-slate-600 whitespace-nowrap">
@@ -1560,7 +1579,7 @@ export default function App() {
                           className={`ml-3 inline-flex items-center gap-1 uppercase tracking-widest transition-colors cursor-pointer hover:text-slate-300 ${sortKey === 'date' ? 'text-slate-300' : ''}`}
                           title="Trier par date de déploiement (plus récent d'abord)"
                         >
-                          · Date
+                          Date
                           <span className="text-[8px] w-2 inline-block">{sortKey === 'date' ? (sortDir === 'desc' ? '▼' : '▲') : ''}</span>
                         </button>
                       )}
@@ -1575,26 +1594,30 @@ export default function App() {
                   </td></tr>
                 ) : sortedMachines.map((machine, i) => (
                   <React.Fragment key={machine.id}>
-                  <tr className={`osiris-row osiris-row-in transition-colors ${selectedMacs.has(machine.mac) ? 'bg-blue-950/20' : ''}`} style={{ animationDelay: `${Math.min(i, 18) * 40}ms` }}>
-                    <td className="px-4 py-3 w-8">
-                      <input type="checkbox" checked={selectedMacs.has(machine.mac)} onChange={() => toggleSelect(machine.mac)} className="accent-blue-500 cursor-pointer" />
+                  {/* Ligne entière cliquable pour ouvrir la fiche (tour UX M5) ; les
+                      cases et boutons arrêtent le clic pour ne pas l'ouvrir en plus. */}
+                  <tr onClick={() => openDetail(machine.mac)}
+                    className={`osiris-row osiris-row--cliquable osiris-row-in transition-colors ${selectedMacs.has(machine.mac) ? 'bg-blue-950/20' : ''}`} style={{ animationDelay: `${Math.min(i, 18) * 40}ms` }}>
+                    <td className="px-4 py-2 w-8" onClick={e => e.stopPropagation()}>
+                      <input type="checkbox" checked={selectedMacs.has(machine.mac)} onChange={() => toggleSelect(machine.mac)} className="accent-blue-500 cursor-pointer" aria-label={`Sélectionner ${machine.hostname}`} />
                     </td>
-                    <td className="px-4 py-3 font-mono font-semibold text-white">
-                      {machine.hostname}
+                    <td className="px-4 py-2">
+                      <button type="button" onClick={e => { e.stopPropagation(); openDetail(machine.mac) }}
+                        className="font-mono font-semibold text-white hover:underline cursor-pointer text-left">{machine.hostname}</button>
                       {profileName(machine.profile_id) && (
-                        <span className="block text-[10px] font-mono text-slate-700 mt-0.5 font-normal">{profileName(machine.profile_id)}</span>
+                        <span className="block text-[11px] text-slate-500 mt-0.5">{profileName(machine.profile_id)}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs tracking-wider text-slate-500">
+                    <td className="px-4 py-2 font-mono text-xs tracking-wider text-slate-500">
                       {machine.mac.match(/.{1,2}/g)?.join(':').toUpperCase()}
                     </td>
-                    <td className="px-4 py-3">
-                      <span className="text-slate-300">{machine.client}</span>
-                      {machine.organization_id && (
-                        <span className="block text-[10px] font-mono text-slate-700">{orgName(machine.organization_id)}</span>
+                    <td className="px-4 py-2 text-xs text-slate-300">
+                      {orgName(machine.organization_id) !== '—' ? orgName(machine.organization_id) : (machine.client || '—')}
+                      {machine.client && machine.organization_id && machine.client !== orgName(machine.organization_id) && (
+                        <span className="block text-[11px] text-slate-500">{machine.client}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-2">
                       <span className={`osiris-os-badge osiris-os-badge--${machine.os}`}>
                         {machine.os === 'windows' ? 'Windows' : machine.os === 'ubuntu' ? 'Ubuntu' : machine.os === 'debian' ? 'Debian' : machine.os}
                       </span>
@@ -1602,95 +1625,61 @@ export default function App() {
                         <span className="ml-1 inline-block border border-purple-700/60 text-purple-400 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider" title={`VMID ${machine.proxmox_vm_id} · ${machine.proxmox_node}`}>VM</span>
                       ) : null}
                     </td>
-                    <td className="px-4 py-3">
-                      <span className={`osiris-status-badge osiris-status--${machine.status ?? 'pending'}`}>
-                        {libelleStatut(machine.status)}
-                      </span>
-                      {machine.status === 'deploying' && (
-                        <div className="mt-1.5 w-28 h-1 bg-slate-800 rounded-full overflow-hidden">
-                          {(machine.dism_progress ?? 0) > 0 ? (
-                            <div
-                              className="h-full bg-blue-500 rounded-full transition-all duration-500"
-                              style={{ width: `${machine.dism_progress}%` }}
-                            />
-                          ) : (
-                            <div className="h-full bg-blue-500 rounded-full animate-pulse w-full opacity-40" />
-                          )}
-                        </div>
-                      )}
-                      {machine.status === 'deploying' && (machine.dism_progress ?? 0) > 0 && (
-                        <span className="block text-[10px] font-mono text-blue-600 mt-0.5">{machine.dism_progress}%</span>
-                      )}
+                    <td className="px-4 py-2">
+                      {/* Une pastille + une ligne de détail (tour UX M2, etatLigne.ts). */}
                       {(() => {
-                        const raison = raisonATraiter(machine, maintenant)
-                        if (!raison) return null
+                        const e = etatLigne(machine, maintenant)
                         const acq = machine.acquittement
-                        if (acq && acq.raison === raison) return (
-                          <span className="block text-[10px] text-slate-600 mt-0.5"
-                            title={`Vu par ${acq.par}${acq.le ? ' le ' + new Date(acq.le).toLocaleString('fr-FR') : ''}${acq.note ? ' — ' + acq.note : ''}`}>
-                            <span className="line-through">{raison}</span>
-                            <span className="ml-1 text-emerald-700">✓ vu{acq.note ? ' · ' + acq.note : ''}</span>
-                            <button onClick={() => annulerAcquittement(machine.mac)}
-                              className="ml-1.5 text-slate-600 hover:text-amber-400 underline cursor-pointer"
-                              title="Remettre dans « À traiter »">annuler</button>
-                          </span>
-                        )
                         return (
-                          <span className="block text-[10px] text-amber-500 mt-0.5">
-                            {raison}
-                            <button onClick={() => { setNoteAcquittement(''); setAAcquitter({ mac: machine.mac, hostname: machine.hostname, raison }) }}
-                              className="ml-1.5 px-1 rounded border border-amber-800 text-amber-500 hover:text-emerald-400 hover:border-emerald-700 cursor-pointer"
-                              title="J'ai vu ce souci : le retirer de « À traiter » (il reviendra s'il change ou au redéploiement)">✓ Vu</button>
-                          </span>
+                          <>
+                            <span className={`osiris-pastille osiris-pastille--${e.ton}`}>{e.libelle}</span>
+                            {e.progression !== null && (
+                              <div className="mt-1 w-28 h-1 bg-slate-800 rounded-full overflow-hidden">
+                                {e.progression > 0
+                                  ? <div className="h-full bg-blue-500 rounded-full transition-all duration-500" style={{ width: `${e.progression}%` }} />
+                                  : <div className="h-full bg-blue-500 rounded-full animate-pulse w-full opacity-40" />}
+                              </div>
+                            )}
+                            {(e.detail || e.date || e.acquitte) && (
+                              <span className="block text-[11px] text-slate-500 mt-1 leading-snug">
+                                {e.detail && <span className={e.ton === 'attention' ? 'text-amber-400' : ''}>{e.detail}</span>}
+                                {e.detail && e.date && ' · '}
+                                {e.date}
+                                {e.acquitte && acq && (
+                                  <span className="text-emerald-600" title={`Vu par ${acq.par}${acq.le ? ' le ' + new Date(acq.le).toLocaleString('fr-FR') : ''}${acq.note ? ' — ' + acq.note : ''}`}> · vu ✓</span>
+                                )}
+                                {e.raisonOuverte && (
+                                  <button onClick={ev => { ev.stopPropagation(); setNoteAcquittement(''); setAAcquitter({ mac: machine.mac, hostname: machine.hostname, raison: e.raisonOuverte! }) }}
+                                    className="ml-1.5 px-1.5 rounded border border-amber-700 text-amber-400 hover:text-emerald-400 hover:border-emerald-700 cursor-pointer"
+                                    title="J'ai vu ce souci : le retirer de « À traiter » (il reviendra s'il change ou au redéploiement)">✓ Vu</button>
+                                )}
+                              </span>
+                            )}
+                          </>
                         )
                       })()}
-                      {machine.deployed_at && machine.status === 'deployed' && (
-                        <span className="block text-[10px] font-mono text-slate-700 mt-0.5">
-                          {new Date(machine.deployed_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      )}
-                      {machine.smoke_status === 'ok' && (
-                        <span className="inline-block mt-1 text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border border-emerald-800 text-emerald-500">Tests OK</span>
-                      )}
-                      {machine.smoke_status === 'warnings' && (
-                        <span className="inline-block mt-1 text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border border-amber-700 text-amber-400 cursor-pointer"
-                          title="Cliquer pour voir les détails"
-                          onClick={() => openDetail(machine.mac)}>
-                          {/* La liste ne reçoit pas `smoke_results` (le détail est dans la fiche),
-                              seulement les noms des tests en échec : compter ces derniers.
-                              Compter le détail absent affichait « 0 alerte ». */}
-                          {(() => { const n = machine.tests_en_echec?.length ?? 0; return n ? `${n} alerte${n > 1 ? 's' : ''}` : 'Alertes' })()}
-                        </span>
-                      )}
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        {/* L'OU n'est plus en liste (tour UX M6) : toujours tronquée, elle
-                            n'apprenait rien. Elle est dans la fiche et le formulaire. */}
-                        <div className="flex items-center gap-1 flex-shrink-0">
-                          <button
-                            onClick={() => openDetail(machine.mac)}
-                            className="osiris-action-btn"
-                            title="Détails (logs, historique, LAPS/BitLocker, VM...)"
-                          ><IcoChevRight /></button>
-                          {(machine.status === 'deployed' || machine.status === 'failed') && (
-                            <button
-                              onClick={() => handleRedeploy(machine)}
-                              disabled={redeployingMac === machine.mac}
-                              className="osiris-action-btn"
-                              title="Redéployer (réinstaller la machine)"
-                            >
-                              {redeployingMac === machine.mac ? '…' : <IcoRefresh />}
-                            </button>
-                          )}
-                          {copiable(machine) && (
-                            <button onClick={() => openCopie(machine)} className="osiris-action-btn" title="Copier la fiche (même modèle, nouveau PC)"><IcoCopy /></button>
-                          )}
-                          <button onClick={() => openEdit(machine)} className="osiris-action-btn" title="Modifier"><IcoPencil /></button>
-                          {auth.role === 'admin' && (
-                            <button onClick={() => ouvrirSuppression(machine.mac)} className="osiris-action-btn osiris-action-btn--danger" title="Supprimer"><IcoX /></button>
-                          )}
-                        </div>
+                    <td className="px-4 py-2" onClick={e => e.stopPropagation()}>
+                      {/* Modifier reste visible ; le reste, nommé, dans « ⋯ » (tour UX M5).
+                          Redéployer avait l'icône d'« actualiser » : la plus destructrice des
+                          actions avait l'air de la plus anodine. */}
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => openEdit(machine)} className="osiris-action-btn" title="Modifier la fiche" aria-label={`Modifier ${machine.hostname}`}><IcoPencil /></button>
+                        <MenuBouton
+                          etiquette={redeployingMac === machine.mac ? '…' : '⋯'}
+                          titre="Autres actions"
+                          nom={`Autres actions pour ${machine.hostname}`}
+                          classeBouton="osiris-action-btn text-base leading-none px-2"
+                          actions={[
+                            { libelle: 'Ouvrir la fiche', onClick: () => openDetail(machine.mac) },
+                            ...(copiable(machine) ? [{ libelle: 'Copier la fiche (nouveau PC)…', onClick: () => openCopie(machine) }] : []),
+                            ...(machine.acquittement && etatLigne(machine, maintenant).acquitte
+                              ? [{ libelle: 'Remettre dans « À traiter »', onClick: () => annulerAcquittement(machine.mac) }] : []),
+                            ...((machine.status === 'deployed' || machine.status === 'failed')
+                              ? [{ libelle: 'Redéployer…', danger: true, desactive: redeployingMac === machine.mac, onClick: () => handleRedeploy(machine) }] : []),
+                            ...(auth.role === 'admin' ? [{ libelle: 'Supprimer…', danger: true, onClick: () => ouvrirSuppression(machine.mac) }] : []),
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>

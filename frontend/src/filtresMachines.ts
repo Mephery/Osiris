@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
 // Filtres de la liste des machines : logique pure, testable sans monter l'écran.
 
-type MachineFiltrable = {
+export type MachineFiltrable = {
   status?: string
   hypervisor_id?: number | null
   profile_id?: number | null

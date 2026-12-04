@@ -135,7 +135,9 @@ body {
     background: var(--bg-panel);
     border: 1px solid var(--border);
     border-radius: 6px;
-    overflow-x: hidden;
+    /* clip et non hidden : hidden crée un conteneur de défilement, et l'en-tête
+       collant du tableau collait à lui au lieu de la page (tour UX M8). */
+    overflow-x: clip;
   }
 
   /* Variante auto-scrollable (tableau des machines) : le tableau devient sa
@@ -163,6 +165,40 @@ body {
     transition: border-left-color 0.12s ease, background-color 0.12s ease;
   }
   .osiris-row:last-child { border-bottom: none; }
+  .osiris-row--cliquable { cursor: pointer; }
+
+  /* ─── Pastille d'état d'une ligne (etatLigne.ts, tour UX M2) ───────────── */
+  .osiris-pastille {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 0.8125rem; font-weight: 700; line-height: 1.2;
+    padding: 2px 10px; border-radius: 999px; white-space: nowrap;
+  }
+  .osiris-pastille--ok        { color: rgb(74, 222, 128);  background: rgba(34, 197, 94, 0.12); }
+  .osiris-pastille--attention { color: rgb(17, 24, 39);    background: rgb(251, 191, 36); }
+  .osiris-pastille--echec     { color: rgb(254, 202, 202); background: rgba(220, 38, 38, 0.55); }
+  .osiris-pastille--encours   { color: rgb(147, 197, 253); background: rgba(59, 130, 246, 0.16); }
+  .osiris-pastille--attente   { color: var(--text-muted);  background: rgba(148, 163, 184, 0.12); }
+  :root[data-theme="light"] .osiris-pastille--ok      { color: rgb(21, 128, 61); background: rgba(34, 197, 94, 0.14); }
+  :root[data-theme="light"] .osiris-pastille--echec   { color: #fff; background: var(--danger); }
+  :root[data-theme="light"] .osiris-pastille--encours { color: rgb(29, 78, 216); background: rgba(59, 130, 246, 0.12); }
+
+  /* ─── Puces de comptage qui filtrent la liste (tour UX M7) ─────────────── */
+  .osiris-puce {
+    display: inline-flex; align-items: baseline; gap: 6px;
+    padding: 5px 12px; border-radius: 999px; cursor: pointer;
+    font-size: 0.8125rem; font-weight: 600; white-space: nowrap;
+    color: var(--text-muted); background: transparent;
+    border: 1px solid var(--border-input);
+    transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .osiris-puce b { font-weight: 800; color: var(--text-bright); }
+  .osiris-puce:hover { color: var(--text-bright); border-color: var(--text-dim); }
+  .osiris-puce[aria-pressed="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .osiris-puce[aria-pressed="true"] b { color: #fff; }
+  .osiris-puce--attention b { color: rgb(251, 191, 36); }
+  .osiris-puce--echec b { color: rgb(248, 113, 113); }
+  :root[data-theme="light"] .osiris-puce--attention b { color: rgb(180, 83, 9); }
+  :root[data-theme="light"] .osiris-puce--echec b { color: var(--danger); }
   .osiris-row:hover {
     border-left-color: var(--accent);
     background-color: var(--accent-soft);
