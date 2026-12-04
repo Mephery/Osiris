@@ -1072,7 +1072,7 @@ export default function App() {
         <div className="max-w-[1600px] mx-auto px-6 flex items-center gap-0 border-t border-slate-800/40 overflow-x-auto">
           {([
             { id: 'machines'       as const, label: 'Machines',        adminOnly: false },
-            { id: 'dashboard'      as const, label: 'Tableau de bord',  adminOnly: false },
+            { id: 'dashboard'      as const, label: 'En ce moment',     adminOnly: false },
             { id: 'admin'          as const, label: 'Administration',   adminOnly: true  },
             { id: 'infrastructure' as const, label: 'Infrastructure',   adminOnly: true  },
             { id: 'journal'        as const, label: 'Journal',          adminOnly: true  },
@@ -1230,7 +1230,7 @@ export default function App() {
 
         {/* ── Onglet Tableau de bord ───────────────────────────────────────── */}
         {activeTab === 'dashboard' && (
-          <DashboardTab token={auth.token} liveEvents={liveEvents} />
+          <DashboardTab token={auth.token} liveEvents={liveEvents} onOuvrirFiche={openDetail} />
         )}
 
         {/* ── Onglet Infrastructure ────────────────────────────────────────── */}

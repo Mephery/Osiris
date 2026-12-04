@@ -5239,6 +5239,75 @@ def remplacer_materiel(mac: str, body: RemplacementMateriel, current_user: User 
     return {"mac": nouvelle, "ancienne_mac": ancienne}
 
 
+@app.get("/tableau/en-ce-moment", dependencies=[Depends(get_current_user)])
+def tableau_en_ce_moment():
+    """Ce qui se passe en ce moment sur tout le parc (tour UX D1, 04/12) : la page
+    qu'on garde ouverte pendant une série de déploiements.
+
+    - en_cours : WinPE (« deploying ») ou premier démarrage (déployée, sans
+      compte rendu, depuis moins de 3 h), avec l'étape et la dernière ligne ;
+    - terminees : déployées ou en échec depuis moins de 24 h ;
+    - en_attente : prêtes, en attente d'un démarrage sur le réseau.
+
+    Les durées partent de la dernière ligne de journal, horodatée en UTC.
+    `deployed_at`, elle, est stockée à l'heure locale du serveur : la fenêtre
+    de 24 h la compare donc à l'heure locale."""
+    maintenant_local = datetime.now()
+    with Session(engine) as session:
+        orgs = {o.id: o.name for o in session.exec(select(Organization)).all()}
+        profils = {p.id: p.name for p in session.exec(select(Profile)).all()}
+        machines = session.exec(select(Machine)).all()
+
+        def lignes(m: Machine, n: int) -> list[DeployLogLine]:
+            return list(session.exec(
+                select(DeployLogLine)
+                .where(DeployLogLine.mac == m.mac, DeployLogLine.run == m.deploy_log_run)
+                .order_by(DeployLogLine.id.desc()).limit(n)).all())
+
+        def sans_heure(ligne: str) -> str:
+            return re.sub(r"^\[\d{2}:\d{2}:\d{2}\]\s*", "", ligne).strip()
+
+        def base(m: Machine) -> dict:
+            return {"mac": m.mac, "hostname": m.hostname, "os": m.os,
+                    "client": orgs.get(m.organization_id) or m.client or "",
+                    "profil": profils.get(m.profile_id, "")}
+
+        en_cours, terminees, en_attente = [], [], []
+        for m in machines:
+            premier_demarrage = (m.status == "deployed" and not m.smoke_status and m.deployed_at
+                                 and maintenant_local - m.deployed_at.replace(tzinfo=None) <= timedelta(hours=3))
+            if m.status == "deploying" or premier_demarrage:
+                dernieres = lignes(m, 200)
+                etape = next((sans_heure(l.line).strip("= ").strip() for l in dernieres
+                              if "=== Etape" in l.line or "=== Étape" in l.line), "")
+                derniere = dernieres[0] if dernieres else None
+                en_cours.append({**base(m),
+                    "phase": "premier_demarrage" if premier_demarrage else "winpe",
+                    "progression": _deploy_progress.get(m.mac),
+                    "etape": etape,
+                    "derniere_ligne": sans_heure(derniere.line) if derniere else "",
+                    "derniere_nouvelle": derniere.timestamp.replace(tzinfo=timezone.utc).isoformat() if derniere else None})
+            elif m.status == "pending":
+                en_attente.append(base(m))
+            elif m.status == "deployed" and m.deployed_at and maintenant_local - m.deployed_at.replace(tzinfo=None) <= timedelta(hours=24):
+                try:
+                    echecs = [t.get("name", "") for t in json.loads(m.smoke_results or "[]") if not t.get("ok")]
+                except (ValueError, AttributeError):
+                    echecs = []
+                terminees.append({**base(m), "issue": "deployee", "tests_en_echec": echecs,
+                                  "le": m.deployed_at.isoformat()})
+            elif m.status == "failed":
+                derniere = lignes(m, 1)
+                if derniere and datetime.now(timezone.utc) - derniere[0].timestamp.replace(tzinfo=timezone.utc) <= timedelta(hours=24):
+                    terminees.append({**base(m), "issue": "echec", "tests_en_echec": [],
+                                      "cause": sans_heure(derniere[0].line),
+                                      "le_utc": derniere[0].timestamp.replace(tzinfo=timezone.utc).isoformat()})
+        en_cours.sort(key=lambda x: x["derniere_nouvelle"] or "", reverse=True)
+        terminees.sort(key=lambda x: x.get("le") or x.get("le_utc") or "", reverse=True)
+        en_attente.sort(key=lambda x: x["hostname"])
+        return {"en_cours": en_cours, "terminees": terminees, "en_attente": en_attente}
+
+
 @app.get("/machines/{mac}/controles", dependencies=[Depends(get_current_user)])
 def get_machine_controles(mac: str):
     """Les contrôles de fin d'installation (smoke tests) d'une machine, en détail.

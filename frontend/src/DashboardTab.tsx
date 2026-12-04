@@ -1,201 +1,179 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
-import { libelleStatut, libelleStatutPluriel } from './statuts'
+/**
+ * Tableau de bord « En ce moment » (tour UX D1, 04/12). L'ancien répétait ce que
+ * la liste dit mieux (compteurs, alertes) et personne n'y allait. Celui-ci est la
+ * page qu'on garde ouverte pendant une série de déploiements : ce qui tourne,
+ * à quelle étape, ce qui vient de finir, ce qui attend. Données calculées par
+ * l'API sur tout le parc (GET /tableau/en-ce-moment).
+ */
 import { useCallback, useEffect, useState } from 'react'
-import { authHeader } from './types'
 import type { LiveEvent } from './types'
-import { IcoRefresh } from './icons'
-import { SkeletonStatCards } from './Skeleton'
+import { authHeader } from './types'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
+const RAFRAICHIR_MS = 10_000
+/** Au-delà, une machine en cours qui ne dit plus rien mérite un coup d'œil. */
+const SILENCE_INQUIETANT_MIN = 10
 
-type StatusCounts = { deployed: number; pending: number; deploying: number; failed: number }
-type OrgStats = StatusCounts & { org_id: number; org_name: string; total: number }
-type DashboardAlert = { type: 'stuck_deploying' | 'failed_recent'; hostname: string; mac: string; since: string }
-type RecentDeployment = { hostname: string; mac: string; status: string; os: string; profile_name: string; timestamp: string }
-type Dashboard = {
-  status_counts: StatusCounts
-  total_machines: number
-  org_stats: OrgStats[]
-  alerts: DashboardAlert[]
-  recent_deployments: RecentDeployment[]
+interface Base { mac: string; hostname: string; os: string; client: string; profil: string }
+interface EnCours extends Base {
+  phase: 'winpe' | 'premier_demarrage'
+  progression: number | null
+  etape: string
+  derniere_ligne: string
+  derniere_nouvelle: string | null
+}
+interface Terminee extends Base {
+  issue: 'deployee' | 'echec'
+  tests_en_echec: string[]
+  cause?: string
+  le?: string
+  le_utc?: string
+}
+interface Tableau { en_cours: EnCours[]; terminees: Terminee[]; en_attente: Base[] }
+
+const minutesDepuis = (iso: string | null, maintenant: number) =>
+  iso ? Math.max(0, Math.floor((maintenant - new Date(iso).getTime()) / 60_000)) : null
+const ilYa = (min: number | null) =>
+  min === null ? '' : min === 0 ? "à l'instant" : min < 60 ? `il y a ${min} min` : `il y a ${Math.floor(min / 60)} h ${min % 60} min`
+const heure = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+
+function Titre({ children, n }: { children: string; n: number }) {
+  return <h3 className="text-sm font-semibold text-slate-200 mb-2">{children} <span className="text-slate-500 font-normal">{n}</span></h3>
 }
 
-// Anime un compteur de 0 jusqu'à sa valeur cible (ease-out, pas de rebond) à chaque changement de valeur.
-function useCountUp(target: number, duration = 700) {
-  const [value, setValue] = useState(0)
-  useEffect(() => {
-    let raf: number
-    const start = performance.now()
-    const animate = (now: number) => {
-      const t = Math.min((now - start) / duration, 1)
-      const eased = 1 - Math.pow(1 - t, 3)
-      setValue(Math.round(target * eased))
-      if (t < 1) raf = requestAnimationFrame(animate)
-    }
-    raf = requestAnimationFrame(animate)
-    return () => cancelAnimationFrame(raf)
-  }, [target, duration])
-  return value
-}
+export function DashboardTab({ token, liveEvents, onOuvrirFiche }: {
+  token: string
+  /** Changements de statut reçus en direct : déclenchent une relecture immédiate. */
+  liveEvents: LiveEvent[]
+  onOuvrirFiche: (mac: string) => void
+}) {
+  const [tableau, setTableau] = useState<Tableau | null>(null)
+  const [erreur, setErreur] = useState(false)
+  const [lu, setLu] = useState(() => Date.now())
 
-function CountUp({ value }: { value: number }) {
-  return <>{useCountUp(value)}</>
-}
-
-const STATUS_LABEL: Record<string, string> = {
-  pending: 'en attente de déploiement',
-  deploying: 'démarre son déploiement',
-  deployed: 'déployée avec succès',
-  failed: 'a échoué',
-}
-const STATUS_DOT: Record<string, string> = {
-  pending: 'bg-slate-500',
-  deploying: 'bg-blue-500 animate-pulse',
-  deployed: 'bg-green-500',
-  failed: 'bg-red-500',
-}
-
-// Flux d'activité temps réel : les derniers événements reçus par le WebSocket (App.tsx),
-// entrent en haut de liste avec une micro-animation.
-function LiveActivityStream({ events }: { events: LiveEvent[] }) {
-  return (
-    <div className="bg-slate-900 border border-slate-800/60 rounded flex flex-col h-full min-h-[320px]">
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-800/60">
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse osiris-live-dot flex-shrink-0" />
-        <h3 className="text-xs font-semibold text-slate-500">Activité en direct</h3>
-      </div>
-      <div className="flex-1 overflow-y-auto max-h-[520px] divide-y divide-slate-800/40">
-        {events.length === 0 ? (
-          <p className="text-slate-500 text-xs p-4">En attente d'activité…</p>
-        ) : (
-          events.map(ev => (
-            <div key={ev.id} className="osiris-feed-item flex items-start gap-2.5 px-4 py-2.5">
-              <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 mt-1.5 ${
-                ev.kind === 'capture'
-                  ? (ev.success ? 'bg-green-500' : 'bg-red-500')
-                  : STATUS_DOT[ev.status ?? ''] ?? 'bg-slate-500'
-              }`} />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs text-slate-300 leading-tight">
-                  <span className="font-mono font-semibold text-white">{ev.hostname}</span>{' '}
-                  {ev.kind === 'capture'
-                    ? (ev.success ? 'capture terminée avec succès' : 'échec de la capture')
-                    : (STATUS_LABEL[ev.status ?? ''] ?? ev.status)}
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {new Date(ev.timestamp).toLocaleTimeString('fr-FR')}
-                </p>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
-  )
-}
-
-export function DashboardTab({ token, liveEvents }: { token: string; liveEvents: LiveEvent[] }) {
-  const [dashboard, setDashboard] = useState<Dashboard | null>(null)
-  // Vrai dès le premier rendu : l'effet de montage n'a alors plus besoin de
-  // basculer l'état de manière synchrone, ce que React 19 signale comme un
-  // rendu en cascade. Le rafraîchissement manuel, lui, le bascule explicitement.
-  const [dashboardLoading, setDashboardLoading] = useState(true)
-
-  const fetchDashboard = useCallback(() => {
-    fetch(`${API_URL}/dashboard`, { headers: authHeader(token) })
-      .then(r => r.ok ? r.json() : Promise.reject())
-      .then(data => { setDashboard(data); setDashboardLoading(false) })
-      .catch(() => { setDashboard(null); setDashboardLoading(false) })
+  const lire = useCallback(() => {
+    fetch(`${API_URL}/tableau/en-ce-moment`, { headers: authHeader(token) })
+      .then(r => { if (!r.ok) throw new Error(); return r.json() })
+      .then((t: Tableau) => { setTableau(t); setErreur(false); setLu(Date.now()) })
+      .catch(() => setErreur(true))
   }, [token])
 
-  useEffect(() => { fetchDashboard() }, [token, fetchDashboard])
+  const dernierEvenement = liveEvents[0]?.id
+  useEffect(() => {
+    lire()
+    const t = setInterval(lire, RAFRAICHIR_MS)
+    return () => clearInterval(t)
+  }, [lire, dernierEvenement])
+
+  if (!tableau) {
+    return <p className="text-sm text-slate-500">{erreur ? 'Impossible de lire l’activité en cours.' : 'Lecture de l’activité…'}</p>
+  }
+  const { en_cours, terminees, en_attente } = tableau
+  const ligneMachine = (m: Base) => (
+    <span className="min-w-0">
+      <button type="button" onClick={() => onOuvrirFiche(m.mac)} className="font-mono font-semibold text-white hover:underline cursor-pointer">{m.hostname}</button>
+      <span className="block text-xs text-slate-500 truncate">{[m.client, m.profil].filter(Boolean).join(' · ')}</span>
+    </span>
+  )
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-500">Tableau de bord</h2>
-        <button onClick={() => { setDashboardLoading(true); fetchDashboard() }} className="osiris-btn text-xs">
-          {dashboardLoading ? 'Chargement...' : <><IcoRefresh cls="w-3 h-3 inline" /> Rafraichir</>}
-        </button>
+    <div className="space-y-6">
+      <div className="flex items-baseline justify-between gap-3 flex-wrap">
+        <h2 className="text-lg font-semibold text-white">En ce moment</h2>
+        <p className="text-xs text-slate-500">
+          {erreur ? <span className="text-amber-400">Dernière lecture échouée, nouvel essai dans 10 s · </span> : null}
+          Mis à jour à {new Date(lu).toLocaleTimeString('fr-FR')}, toutes les 10 s et à chaque changement
+        </p>
       </div>
-      {dashboardLoading ? (
-        <SkeletonStatCards />
-      ) : !dashboard || dashboard.total_machines === 0 ? (
-        <p className="text-slate-500 text-xs">Aucune machine enregistrée pour l'instant.</p>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          {/* ── Colonne principale (2/3) : stats, alertes, répartition ──────── */}
-          <div className="lg:col-span-2 space-y-6">
-            {/* Compteurs globaux */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {(['deployed', 'pending', 'deploying', 'failed'] as const).map(s => {
-                const colors: Record<string, string> = { deployed: 'text-green-400', pending: 'text-slate-400', deploying: 'text-blue-400', failed: 'text-red-400' }
+
+      <div className="grid grid-cols-1 xl:grid-cols-5 gap-6 items-start">
+        {/* ── En cours ── */}
+        <section className="xl:col-span-3 osiris-table-wrap p-4">
+          <Titre n={en_cours.length}>En cours</Titre>
+          {en_cours.length === 0 ? (
+            <p className="text-sm text-slate-500 py-6 text-center">Aucun déploiement en cours.</p>
+          ) : (
+            <ul className="divide-y divide-slate-800/60">
+              {en_cours.map(m => {
+                const silence = minutesDepuis(m.derniere_nouvelle, lu)
+                const inquietant = silence !== null && silence >= SILENCE_INQUIETANT_MIN
                 return (
-                  <div key={s} className="bg-slate-900 border border-slate-800/60 rounded p-4 text-center">
-                    <p className={`text-3xl font-bold tabular-nums ${colors[s]}`}><CountUp value={dashboard.status_counts[s] ?? 0} /></p>
-                    <p className="text-xs text-slate-500 mt-1 font-medium">{libelleStatutPluriel(s)}</p>
-                  </div>
+                  <li key={m.mac} className="py-3 grid grid-cols-[minmax(0,12rem)_minmax(0,1fr)] gap-4 items-start">
+                    {ligneMachine(m)}
+                    <div className="min-w-0 space-y-1">
+                      <p className="flex items-center gap-2 flex-wrap">
+                        <span className="osiris-pastille osiris-pastille--encours">
+                          {m.phase === 'winpe' ? 'Installation de Windows' : 'Premier démarrage'}
+                          {m.progression ? ` · ${m.progression} %` : ''}
+                        </span>
+                        {m.etape && <span className="text-xs text-slate-300">{m.etape}</span>}
+                      </p>
+                      {m.progression ? (
+                        <div className="w-full max-w-sm h-1 bg-slate-800 rounded-full overflow-hidden">
+                          <div className="h-full bg-blue-500 rounded-full transition-all duration-500" style={{ width: `${m.progression}%` }} />
+                        </div>
+                      ) : null}
+                      {m.derniere_ligne && <p className="text-xs font-mono text-slate-400 truncate" title={m.derniere_ligne}>{m.derniere_ligne}</p>}
+                      <p className={`text-xs ${inquietant ? 'text-amber-400' : 'text-slate-500'}`}>
+                        {silence === null ? 'Aucune nouvelle pour l’instant'
+                          : inquietant ? `Aucune nouvelle depuis ${ilYa(silence).replace('il y a ', '')} : jetez un œil à l’écran du poste`
+                          : `Dernière nouvelle ${ilYa(silence)}`}
+                      </p>
+                    </div>
+                  </li>
                 )
               })}
-            </div>
+            </ul>
+          )}
+        </section>
 
-            {/* Alertes */}
-            {dashboard.alerts.length > 0 && (
-              <div className="space-y-1">
-                <p className="text-xs text-slate-400 font-medium">Alertes</p>
-                {dashboard.alerts.map((a, i) => (
-                  <div key={i} className={`text-xs p-2 rounded border font-mono ${a.type === 'stuck_deploying' ? 'border-amber-800/50 bg-amber-950/30 text-amber-400' : 'border-red-800/50 bg-red-950/30 text-red-400'}`}>
-                    {a.type === 'stuck_deploying' ? `En cours depuis plus de 30 min` : `Échec récent`} - <strong>{a.hostname}</strong> ({a.mac})
-                  </div>
-                ))}
-              </div>
+        <div className="xl:col-span-2 space-y-6">
+          {/* ── Terminées depuis 24 h ── */}
+          <section className="osiris-table-wrap p-4">
+            <Titre n={terminees.length}>Terminées depuis 24 h</Titre>
+            {terminees.length === 0 ? (
+              <p className="text-sm text-slate-500 py-4 text-center">Rien de terminé depuis hier.</p>
+            ) : (
+              <ul className="divide-y divide-slate-800/60">
+                {terminees.map(m => {
+                  const ton = m.issue === 'echec' ? 'echec' : m.tests_en_echec.length ? 'attention' : 'ok'
+                  const quand = m.le ? heure(m.le) : m.le_utc ? heure(m.le_utc) : ''
+                  return (
+                    <li key={m.mac} className="py-2.5 flex items-start justify-between gap-3">
+                      {ligneMachine(m)}
+                      <span className="text-right shrink-0 max-w-[55%]">
+                        <span className={`osiris-pastille osiris-pastille--${ton}`}>
+                          {ton === 'echec' ? 'Échec' : ton === 'attention' ? 'À vérifier' : 'Déployée'}
+                        </span>
+                        <span className="block text-xs text-slate-500 mt-0.5 truncate" title={m.cause || m.tests_en_echec.join(', ')}>
+                          {m.cause || m.tests_en_echec.map(t => t.replace(/^App : /, '')).join(', ')}{(m.cause || m.tests_en_echec.length) && quand ? ' · ' : ''}{quand}
+                        </span>
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
             )}
+          </section>
 
-            {/* Stats par org */}
-            {dashboard.org_stats.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs text-slate-400 font-medium">Par organisation</p>
-                {dashboard.org_stats.slice().sort((a, b) => b.total - a.total).map((o) => (
-                  <div key={o.org_id} className="bg-slate-900 border border-slate-800/60 rounded p-3 flex items-center gap-4">
-                    <span className="text-slate-300 text-sm font-medium w-40 truncate">{o.org_name}</span>
-                    <div className="flex-1 flex gap-1 h-2">
-                      {(['deployed', 'pending', 'deploying', 'failed'] as const).map(s => {
-                        const pct = o.total ? Math.round((o[s] ?? 0) / o.total * 100) : 0
-                        const colors = { deployed: 'bg-green-500', pending: 'bg-slate-500', deploying: 'bg-blue-500', failed: 'bg-red-500' }
-                        return pct > 0 ? <div key={s} className={`${colors[s]} rounded`} style={{ width: `${pct}%` }} title={`${s}: ${o[s]}`} /> : null
-                      })}
-                    </div>
-                    <span className="text-slate-600 text-xs w-16 text-right">{o.total} machine{o.total > 1 ? 's' : ''}</span>
-                  </div>
-                ))}
-              </div>
+          {/* ── En attente ── */}
+          <section className="osiris-table-wrap p-4">
+            <Titre n={en_attente.length}>En attente</Titre>
+            {en_attente.length === 0 ? (
+              <p className="text-sm text-slate-500 py-4 text-center">Aucune machine en attente.</p>
+            ) : (
+              <>
+                <p className="text-xs text-slate-500 mb-2">Prêtes : elles démarreront leur installation au prochain démarrage sur le réseau.</p>
+                <ul className="divide-y divide-slate-800/60">
+                  {en_attente.map(m => <li key={m.mac} className="py-2">{ligneMachine(m)}</li>)}
+                </ul>
+              </>
             )}
-
-            {/* Derniers deploiements */}
-            {dashboard.recent_deployments.length > 0 && (
-              <div className="space-y-1">
-                <p className="text-xs text-slate-400 font-medium">Déploiements récents</p>
-                <div className="border border-slate-800/60 rounded overflow-hidden">
-                  {dashboard.recent_deployments.map((e, i) => (
-                    <div key={i} className={`flex items-center gap-3 px-3 py-2 text-xs font-mono ${i % 2 === 0 ? 'bg-slate-900/40' : ''}`}>
-                      <span className={`w-20 text-center rounded px-1 py-0.5 text-[11px] font-bold ${e.status === 'deployed' ? 'bg-green-900/60 text-green-400' : 'bg-red-900/60 text-red-400'}`}>{libelleStatut(e.status)}</span>
-                      <span className="text-slate-300 w-40 truncate">{e.hostname}</span>
-                      <span className="text-slate-600 flex-1 truncate">{e.profile_name}</span>
-                      <span className="text-slate-700">{new Date(e.timestamp).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* ── Colonne latérale (1/3) : flux d'activité temps réel ─────────── */}
-          <div className="lg:col-span-1">
-            <LiveActivityStream events={liveEvents} />
-          </div>
+          </section>
         </div>
-      )}
+      </div>
     </div>
   )
 }
