@@ -100,6 +100,16 @@ par-dessus laisserait les tables ajoutées par la version plus récente, et la m
 
 Tout est consigné dans `/var/log/osiris-mises-a-jour.log`.
 
+**Serveur installé avant 2026.12.3** : son script ne connaît pas encore
+`mettre-a-jour`. La première fois, lancer celui de la version visée (c'est ainsi
+que la commande a été éprouvée sur le banc) :
+
+```bash
+git -C /opt/osiris fetch --tags
+git -C /opt/osiris show 2026.12.3:deploy/manager/installer-manager.sh > /tmp/maj-osiris.sh
+sudo bash /tmp/maj-osiris.sh mettre-a-jour 2026.12.3
+```
+
 Non couvert pour l'instant : un changement du modèle `Caddyfile.example` ou de la
 configuration réseau entre deux versions n'est pas appliqué par la mise à jour
 (relancer `installer` avec les mêmes options l'applique).
