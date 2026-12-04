@@ -122,21 +122,25 @@ export default function App() {
 
   // Sous-onglets de la section Administration (une seule section affichée à la fois → page moins longue + chargement paresseux)
   type AdminSubTab = 'orgs' | 'users' | 'apps' | 'profiles' | 'images' | 'capture' | 'drivers' | 'domains' | 'vpn'
-  const ADMIN_SUBTABS: { id: AdminSubTab; label: string }[] = [
-    { id: 'orgs',     label: 'Organisations' },
-    { id: 'users',    label: 'Utilisateurs' },
-    { id: 'apps',     label: 'Applications' },
-    { id: 'profiles', label: 'Profils' },
-    { id: 'images',   label: 'Images OS' },
-    // Capture et Drivers étaient des onglets principaux, pour des opérations
-    // ponctuelles : ils encombraient la barre du haut. Rangés ici, à côté des
-    // images qu'ils servent à préparer.
-    { id: 'capture',  label: 'Capture' },
-    { id: 'drivers',  label: 'Drivers' },
-    { id: 'domains',  label: 'Domaines AD' },
-    { id: 'vpn',      label: 'Tunnels VPN' },
+  // Deux familles (tour UX A3) : ce qui prépare un déploiement, au quotidien,
+  // et les clients et accès, réglés une fois. Elles avaient toutes le même
+  // poids. Capture et Drivers, ponctuels, sont rangés à côté des images.
+  const ADMIN_GROUPES: { titre: string; onglets: { id: AdminSubTab; label: string }[] }[] = [
+    { titre: 'Déploiement', onglets: [
+      { id: 'profiles', label: 'Profils' },
+      { id: 'apps',     label: 'Applications' },
+      { id: 'images',   label: 'Images OS' },
+      { id: 'drivers',  label: 'Drivers' },
+      { id: 'capture',  label: 'Capture' },
+    ] },
+    { titre: 'Clients et accès', onglets: [
+      { id: 'orgs',     label: 'Organisations' },
+      { id: 'users',    label: 'Utilisateurs' },
+      { id: 'domains',  label: 'Domaines AD' },
+      { id: 'vpn',      label: 'Tunnels VPN' },
+    ] },
   ]
-  const [adminSubTab, setAdminSubTab] = useState<AdminSubTab>('orgs')
+  const [adminSubTab, setAdminSubTab] = useState<AdminSubTab>('profiles')
 
   // ── Section admin : gestion des orgs et users ──────────────────────────────
   // Signal de rafraîchissement pour l'onglet Capture (incrémenté quand une capture se termine, cf. WebSocket)
@@ -1092,14 +1096,21 @@ export default function App() {
           <div className="space-y-6">
 
             {/* Barre de sous-onglets Administration */}
-            <div className="flex items-center gap-1 flex-wrap border-b border-slate-800/60 overflow-x-auto">
-              {ADMIN_SUBTABS.map(st => (
-                <button key={st.id} onClick={() => setAdminSubTab(st.id)}
-                  className={`flex-shrink-0 whitespace-nowrap px-4 py-2 text-xs font-semibold tracking-wide border-b-2 -mb-px transition-colors cursor-pointer ${
-                    adminSubTab === st.id ? 'border-blue-500 text-blue-400' : 'border-transparent text-slate-600 hover:text-slate-300 hover:border-slate-600'
-                  }`}>
-                  {st.label}
-                </button>
+            <div className="flex items-end gap-x-8 gap-y-2 flex-wrap border-b border-slate-800/60">
+              {ADMIN_GROUPES.map(g => (
+                <div key={g.titre} role="group" aria-label={g.titre}>
+                  <p className="text-[11px] font-medium text-slate-500 px-4 mb-0.5">{g.titre}</p>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {g.onglets.map(st => (
+                      <button key={st.id} onClick={() => setAdminSubTab(st.id)} aria-pressed={adminSubTab === st.id}
+                        className={`flex-shrink-0 whitespace-nowrap px-4 py-2 text-xs font-semibold border-b-2 -mb-px transition-colors cursor-pointer ${
+                          adminSubTab === st.id ? 'border-blue-500 text-blue-400' : 'border-transparent text-slate-500 hover:text-slate-200 hover:border-slate-600'
+                        }`}>
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
 

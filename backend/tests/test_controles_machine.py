@@ -46,3 +46,11 @@ def test_reserve_aux_utilisateurs_connectes(client, test_machine):
 
 def test_machine_inconnue(client, admin_headers):
     assert client.get("/machines/001122334455/controles", headers=admin_headers).status_code == 404
+
+
+def test_chaque_profil_dit_combien_de_machines_le_suivent(client, admin_headers, test_machine, test_profile):
+    # Compté sur toutes les machines par l'API : l'écran, lui, peut n'en avoir
+    # chargé qu'un client (tour UX A2).
+    profils = {p["id"]: p for p in client.get("/profiles", headers=admin_headers).json()}
+    assert profils[test_profile.id]["nb_machines"] == 1
+    assert all(p["nb_machines"] == 0 for i, p in profils.items() if i != test_profile.id)

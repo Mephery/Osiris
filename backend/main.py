@@ -2086,7 +2086,13 @@ def _exiger_licences(session: Session, os_machine: str, profile: Profile,
 @app.get("/profiles", dependencies=[Depends(get_current_user)])
 def get_profiles():
     with Session(engine) as session:
-        return [_profile_dict(p, session) for p in session.exec(select(Profile).order_by(Profile.id)).all()]
+        # Combien de machines suivent chaque profil (tour UX A2) : compté ici, sur
+        # TOUTES les machines, et non par l'écran, dont la liste peut être
+        # filtrée sur un client.
+        compte = dict(session.exec(
+            select(Machine.profile_id, func.count()).group_by(Machine.profile_id)).all())
+        return [{**_profile_dict(p, session), "nb_machines": compte.get(p.id, 0)}
+                for p in session.exec(select(Profile).order_by(Profile.id)).all()]
 
 
 def _appliquer_config_ad(session: Session, profile: Profile) -> None:

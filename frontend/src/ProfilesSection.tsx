@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-OSIRIS-Fair-Source
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
-import { useState } from 'react'
+import React, { useState } from 'react'
 import { toast } from 'sonner'
 import type { Profile, Application, WimFile, DomainConfig, Organization } from './types'
 import { authHeader } from './types'
 import { lireReponse } from './api'
-import { IcoX, IcoPencil } from './icons'
+import { IcoX, IcoPencil, IcoCopy } from './icons'
 import { LogoApplication } from './appIcons'
 import { ResumeProfil } from './ResumeProfil'
 import { compteSaisiDansLeProfil, ficheDuProfil, libelleFiche } from './profilAd'
@@ -104,12 +104,253 @@ function AppGrid({ apps, selected, onToggle }: { apps: Application[]; selected: 
   )
 }
 
+/** Un champ du formulaire : son libellé AU-DESSUS (tour UX A1 : plusieurs champs
+ *  n'avaient qu'un exemple grisé pour libellé, ou rien : « 2 · 2048 · 20 · 0 »). */
+function Champ({ libelle, aide, children, large }: { libelle: string; aide?: string; children: React.ReactNode; large?: boolean }) {
+  return (
+    <label className={`block space-y-1 ${large ? 'sm:col-span-2' : ''}`}>
+      <span className="block text-xs font-medium text-slate-400">{libelle}</span>
+      {children}
+      {aide && <span className="block text-[11px] text-slate-500 leading-snug">{aide}</span>}
+    </label>
+  )
+}
+
+function Section({ titre, children }: { titre: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="space-y-3 pt-4 border-t border-slate-800/50 first:border-t-0 first:pt-0">
+      <legend className="text-sm font-semibold text-slate-200 mb-1">{titre}</legend>
+      {children}
+    </fieldset>
+  )
+}
+
+/**
+ * LE formulaire de profil, pour créer comme pour modifier. Il y en avait deux,
+ * qui avaient dérivé : la création proposait langue, clavier, fuseau, compte
+ * local et paquets que la modification ne permettait plus de changer, et la
+ * création n'étiquetait presque rien (tour UX A1, 04/12).
+ */
+function FormulaireProfil({ profil, maj, edition, apps, domainConfigs, organizations, onParcourirWim }: {
+  profil: Partial<Profile>
+  maj: (patch: Partial<Profile>) => void
+  edition: boolean
+  apps: Application[]
+  domainConfigs: DomainConfig[]
+  organizations: Organization[]
+  onParcourirWim: () => void
+}) {
+  const os = profil.os ?? 'ubuntu'
+  const linux = os === 'ubuntu' || os === 'debian'
+  const drives: { letter: string; path: string }[] = (() => { try { return JSON.parse(profil.network_drives || '[]') } catch { return [] } })()
+  const printers: string[] = (() => { try { return JSON.parse(profil.printers || '[]') } catch { return [] } })()
+  const eligible = apps.filter(a => os === 'windows' ? (a.winget_id || a.installer_file) : a.apt_package)
+  const selected = new Set((profil.app_ids ?? '').split(',').filter(Boolean))
+  const toggle = (id: number) => {
+    const n = new Set(selected)
+    if (n.has(String(id))) n.delete(String(id)); else n.add(String(id))
+    maj({ app_ids: Array.from(n).join(',') })
+  }
+  const fiche = profil.join_domain ? ficheDuProfil(profil.domain_config_id, domainConfigs) : undefined
+  return (
+    <div className="space-y-5">
+      <Section titre="Général">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Champ libelle="Nom du profil">
+            <input required className="osiris-input text-xs w-full" value={profil.name ?? ''} onChange={e => maj({ name: e.target.value })} />
+          </Champ>
+          <Champ libelle="Système" aide="Décide dans quelles listes ce profil apparaît.">
+            <select className="osiris-input text-xs w-full" value={os} onChange={e => maj({ os: e.target.value })}>
+              <option value="ubuntu">Ubuntu</option>
+              <option value="debian">Debian</option>
+              <option value="windows">Windows</option>
+            </select>
+          </Champ>
+          {linux && (
+            <Champ libelle="Type de machine">
+              <select className="osiris-input text-xs w-full" value={profil.machine_type ?? 'workstation'} onChange={e => maj({ machine_type: e.target.value })}>
+                <option value="workstation">Poste de travail</option>
+                <option value="server">Serveur</option>
+              </select>
+            </Champ>
+          )}
+          <Champ libelle="Langue (locale)">
+            <input className="osiris-input text-xs font-mono w-full" value={profil.locale ?? ''} onChange={e => maj({ locale: e.target.value })} />
+          </Champ>
+          <Champ libelle="Clavier">
+            <input className="osiris-input text-xs font-mono w-full" value={profil.keyboard ?? ''} onChange={e => maj({ keyboard: e.target.value })} />
+          </Champ>
+          <Champ libelle="Fuseau horaire">
+            <input className="osiris-input text-xs font-mono w-full" value={profil.timezone ?? ''} onChange={e => maj({ timezone: e.target.value })} />
+          </Champ>
+        </div>
+      </Section>
+
+      {os === 'windows' && (
+        <Section titre="Windows">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Champ libelle="Image (golden image)" aide="Vide = install.wim de l'ISO.">
+              <span className="flex gap-1">
+                <input className="osiris-input text-xs font-mono flex-1 min-w-0" value={profil.win_image ?? ''} onChange={e => maj({ win_image: e.target.value })} />
+                <button type="button" onClick={onParcourirWim} className="osiris-btn-contour text-xs px-2 flex-shrink-0">Parcourir…</button>
+              </span>
+            </Champ>
+            <Champ libelle="Édition dans l'image (index)" aide="1 = Famille, 6 = Professionnel.">
+              <input type="number" min={1} max={20} className="osiris-input text-xs font-mono w-full" value={profil.win_index ?? 6} onChange={e => maj({ win_index: parseInt(e.target.value) || 1 })} />
+            </Champ>
+            <Champ libelle="Rotation du mot de passe admin local (LAPS)">
+              <select className="osiris-input text-xs w-full" value={profil.laps_rotation_days ?? 0} onChange={e => maj({ laps_rotation_days: parseInt(e.target.value) })}>
+                <option value={0}>Désactivée</option>
+                <option value={30}>Tous les 30 jours</option>
+                <option value={60}>Tous les 60 jours</option>
+                <option value={90}>Tous les 90 jours</option>
+                <option value={180}>Tous les 180 jours</option>
+              </select>
+            </Champ>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input type="checkbox" checked={profil.enable_bitlocker ?? true} onChange={e => maj({ enable_bitlocker: e.target.checked })} className="accent-blue-500" />
+            Activer BitLocker (clé de récupération gardée dans OSIRIS)
+          </label>
+          {profil.enable_bitlocker && (
+            <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer pl-5">
+              <input type="checkbox" checked={profil.bitlocker_pin ?? false} onChange={e => maj({ bitlocker_pin: e.target.checked })} className="accent-amber-500" />
+              PIN à 6 chiffres demandé à chaque démarrage (TPM + PIN)
+            </label>
+          )}
+        </Section>
+      )}
+
+      {linux && (
+        <Section titre={os === 'ubuntu' ? 'Ubuntu' : 'Debian'}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Champ libelle="Compte local">
+              <input className="osiris-input text-xs font-mono w-full" value={profil.default_user ?? ''} onChange={e => maj({ default_user: e.target.value })} />
+            </Champ>
+            <Champ libelle="Paquets supplémentaires" aide="Séparés par des virgules : htop,vim">
+              <input className="osiris-input text-xs font-mono w-full" value={profil.extra_packages ?? ''} onChange={e => maj({ extra_packages: e.target.value })} />
+            </Champ>
+            <Champ libelle="Clés SSH autorisées (une par ligne)" large
+              aide="Le compte local est créé au premier démarrage s'il n'existe pas, et ces clés lui ouvrent le SSH. Sans clé, une VM clonée reste inaccessible.">
+              <textarea rows={3} placeholder="ssh-ed25519 AAAA… utilisateur@poste" className="osiris-input text-[11px] font-mono w-full resize-y" value={profil.ssh_authorized_keys ?? ''} onChange={e => maj({ ssh_authorized_keys: e.target.value })} />
+            </Champ>
+            <Champ libelle="Serveurs de temps (NTP)" aide="Séparés par des virgules. Vide = ceux de l'image.">
+              <input className="osiris-input text-xs font-mono w-full" value={profil.ntp_servers ?? ''} onChange={e => maj({ ntp_servers: e.target.value })} />
+            </Champ>
+            <Champ libelle="Miroir apt" aide="http://… — vide = celui de l'image.">
+              <input className="osiris-input text-xs font-mono w-full" value={profil.apt_mirror ?? ''} onChange={e => maj({ apt_mirror: e.target.value })} />
+            </Champ>
+            <Champ libelle="Proxy apt" aide="http://…:3142 — vide = aucun.">
+              <input className="osiris-input text-xs font-mono w-full" value={profil.apt_proxy ?? ''} onChange={e => maj({ apt_proxy: e.target.value })} />
+            </Champ>
+          </div>
+          <p className="text-[11px] text-slate-500 leading-snug">Sur un réseau qui ne sort pas librement, les serveurs publics sont injoignables : viser les contrôleurs de domaine règle l'heure ET l'AD, qui refuse toute authentification au-delà de 5 min d'écart.</p>
+          <div>
+            <p className="text-xs font-medium text-slate-400 mb-1">Gabarit des VM créées avec ce profil <span className="text-slate-500 font-normal">(valeurs proposées à la création d'une VM)</span></p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <Champ libelle="vCPU"><input type="number" min={1} max={64} className="osiris-input text-xs w-full" value={profil.vm_vcpus ?? 2} onChange={e => maj({ vm_vcpus: Number(e.target.value) })} /></Champ>
+              <Champ libelle="RAM (Mo)"><input type="number" min={512} step={512} className="osiris-input text-xs w-full" value={profil.vm_ram_mb ?? 2048} onChange={e => maj({ vm_ram_mb: Number(e.target.value) })} /></Champ>
+              <Champ libelle="Disque système (Go)"><input type="number" min={8} className="osiris-input text-xs w-full" value={profil.vm_disk_gb ?? 20} onChange={e => maj({ vm_disk_gb: Number(e.target.value) })} /></Champ>
+              <Champ libelle="Disque /data (Go)" aide="0 = aucun"><input type="number" min={0} className="osiris-input text-xs w-full" value={profil.vm_data_disk_gb ?? 0} onChange={e => maj({ vm_data_disk_gb: Number(e.target.value) })} /></Champ>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input type="checkbox" checked={profil.set_root_password ?? false} onChange={e => maj({ set_root_password: e.target.checked })} className="accent-blue-500" />
+            Mot de passe root de secours (généré, chiffré, visible dans la fiche de la machine)
+          </label>
+          {os === 'ubuntu' && profil.machine_type !== 'server' && (
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={profil.enable_bitlocker ?? true} onChange={e => maj({ enable_bitlocker: e.target.checked })} className="accent-blue-500" />
+                Chiffrer le disque (LUKS lié à la puce TPM, clé de récupération dans OSIRIS)
+              </label>
+              {profil.enable_bitlocker && (
+                <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer pl-5">
+                  <input type="checkbox" checked={profil.bitlocker_pin ?? false} onChange={e => maj({ bitlocker_pin: e.target.checked })} className="accent-amber-500" />
+                  PIN à 6 chiffres à chaque démarrage (visible dans la fiche du poste)
+                </label>
+              )}
+              <p className="text-[11px] text-slate-500">PC physique uniquement : le choix se fait à l'installation, il faut redéployer pour le changer.</p>
+            </div>
+          )}
+        </Section>
+      )}
+
+      <Section titre="Domaine Active Directory">
+        <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <input type="checkbox" checked={profil.join_domain ?? true} onChange={e => maj({ join_domain: e.target.checked })} className="accent-blue-500" />
+          Joindre le domaine
+        </label>
+        {profil.join_domain && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Champ libelle="Configuration AD" aide="Une fiche Domaine AD centralise le domaine et le compte de jonction d'un client.">
+              <select className="osiris-input text-xs w-full" value={profil.domain_config_id ?? 0} onChange={e => maj({ domain_config_id: Number(e.target.value) })}>
+                <option value={0}>Domaine saisi dans ce profil</option>
+                {domainConfigs.map(dc => <option key={dc.id} value={dc.id}>{libelleFiche(dc, organizations)}</option>)}
+              </select>
+            </Champ>
+            {fiche
+              ? <FicheAdLiee fiche={fiche} className="sm:col-span-2" />
+              : <Champ libelle="Domaine"><input className="osiris-input text-xs font-mono w-full" value={profil.domain ?? ''} onChange={e => maj({ domain: e.target.value })} /></Champ>}
+            {compteSaisiDansLeProfil(fiche) && (<>
+              <Champ libelle="Compte de jonction" aide="ex. svc-joinpc">
+                <input className="osiris-input text-xs font-mono w-full" value={profil.domain_join_user ?? ''} onChange={e => maj({ domain_join_user: e.target.value })} />
+              </Champ>
+              <Champ libelle="Mot de passe de jonction" aide={edition ? 'Laisser vide pour le garder.' : undefined}>
+                {/* Non contrôlé, comme avant : en modification, la valeur reçue reste
+                    telle quelle tant qu'on ne tape rien. */}
+                <input type="password" className="osiris-input text-xs font-mono w-full" onChange={e => maj({ domain_join_password: e.target.value })} />
+              </Champ>
+            </>)}
+          </div>
+        )}
+      </Section>
+
+      {os === 'windows' && (
+        <Section titre="Lecteurs et imprimantes réseau">
+          {drives.map((d, i) => (
+            <div key={i} className="flex gap-1">
+              <input maxLength={1} placeholder="Z" aria-label="Lettre du lecteur" value={d.letter} onChange={e => { const a = [...drives]; a[i] = { ...a[i], letter: e.target.value.toUpperCase() }; maj({ network_drives: JSON.stringify(a) }) }} className="osiris-input text-xs font-mono w-12 text-center" />
+              <input placeholder="\\serveur\partage" aria-label="Chemin du partage" value={d.path} onChange={e => { const a = [...drives]; a[i] = { ...a[i], path: e.target.value }; maj({ network_drives: JSON.stringify(a) }) }} className="osiris-input text-xs font-mono flex-1" />
+              <button type="button" aria-label="Retirer ce lecteur" onClick={() => maj({ network_drives: JSON.stringify(drives.filter((_, j) => j !== i)) })} className="osiris-action-btn osiris-action-btn--danger"><IcoX /></button>
+            </div>
+          ))}
+          <button type="button" onClick={() => maj({ network_drives: JSON.stringify([...drives, { letter: '', path: '' }]) })} className="osiris-btn-contour text-xs">+ Ajouter un lecteur</button>
+          {printers.map((pr, i) => (
+            <div key={i} className="flex gap-1">
+              <input placeholder="\\serveur\imprimante" aria-label="Chemin de l'imprimante" value={pr} onChange={e => { const a = [...printers]; a[i] = e.target.value; maj({ printers: JSON.stringify(a) }) }} className="osiris-input text-xs font-mono flex-1" />
+              <button type="button" aria-label="Retirer cette imprimante" onClick={() => maj({ printers: JSON.stringify(printers.filter((_, j) => j !== i)) })} className="osiris-action-btn osiris-action-btn--danger"><IcoX /></button>
+            </div>
+          ))}
+          <button type="button" onClick={() => maj({ printers: JSON.stringify([...printers, '']) })} className="osiris-btn-contour text-xs ml-2">+ Ajouter une imprimante</button>
+        </Section>
+      )}
+
+      <Section titre={`Script après installation (${os === 'windows' ? 'PowerShell' : 'Bash'})`}>
+        <textarea rows={3} aria-label="Script après installation" placeholder={os === 'windows' ? '# PowerShell' : '# Bash — ex. apt-get install -y …'} value={profil.post_script ?? ''} onChange={e => maj({ post_script: e.target.value })} className="osiris-input text-[11px] font-mono w-full resize-y" />
+      </Section>
+
+      {eligible.length > 0 && (
+        <Section titre="Applications à installer">
+          {os === 'windows' && (
+            <GoldenImageWarning winImage={profil.win_image ?? ''} hasSelectedApps={selected.size > 0} onClearApps={() => maj({ app_ids: '' })} />
+          )}
+          <AppGrid apps={eligible} selected={selected} onToggle={toggle} />
+          <PolitiqueWithSecure apps={eligible} selected={selected} value={profil.withsecure_profile_id ?? ''} onChange={v => maj({ withsecure_profile_id: v })} />
+          <EtiquetteGlpi machineType={profil.machine_type} value={profil.glpi_tag ?? ''} onChange={v => maj({ glpi_tag: v })} />
+        </Section>
+      )}
+    </div>
+  )
+}
+
 export function ProfilesSection({ token, profiles, apps, domainConfigs, organizations, onProfilesChanged }: ProfilesSectionProps) {
-  const [newProfile, setNewProfile] = useState<Partial<Profile>>(EMPTY_PROFILE)
-  const [editingProfile, setEditingProfile] = useState<Profile | null>(null)
+  // Un seul formulaire, en modale (tour UX A1) : création ou modification.
+  const [formulaire, setFormulaire] = useState<{ edition: boolean; profil: Partial<Profile> } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Profile | null>(null)
   const [wims, setWims] = useState<WimFile[]>([])
-  const [showWimPicker, setShowWimPicker] = useState<'new' | 'edit' | null>(null)
+  const [showWimPicker, setShowWimPicker] = useState(false)
+  const maj = (patch: Partial<Profile>) => setFormulaire(f => f && { ...f, profil: { ...f.profil, ...patch } })
 
   const fetchWims = () => {
     fetch(`${API_URL}/wims`, { headers: authHeader(token) })
@@ -118,20 +359,18 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
       .catch(() => {})
   }
 
-  const handleCreateProfile = (e: React.FormEvent<HTMLFormElement>) => {
+  const enregistrer = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    fetch(`${API_URL}/profiles`, {
-      method: 'POST',
+    if (!formulaire) return
+    const { edition, profil } = formulaire
+    fetch(edition ? `${API_URL}/profiles/${profil.id}` : `${API_URL}/profiles`, {
+      method: edition ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeader(token) },
-      body: JSON.stringify(newProfile),
+      body: JSON.stringify(profil),
     })
-      .then((res) => lireReponse(res, 'Création refusée'))
-      .then(() => {
-        setNewProfile(EMPTY_PROFILE)
-        onProfilesChanged()
-        toast.success('Profil créé')
-      })
-      .catch((err) => toast.error(err.message))
+      .then(res => lireReponse(res, edition ? 'Mise à jour refusée' : 'Création refusée'))
+      .then(() => { setFormulaire(null); onProfilesChanged(); toast.success(edition ? 'Profil mis à jour' : 'Profil créé') })
+      .catch((err: Error) => toast.error(err.message))
   }
 
   const handleDeleteProfile = (id: number) => {
@@ -144,522 +383,116 @@ export function ProfilesSection({ token, profiles, apps, domainConfigs, organiza
   const handleCloneProfile = (id: number) => {
     fetch(`${API_URL}/profiles/${id}/clone`, { method: 'POST', headers: authHeader(token) })
       .then(r => lireReponse(r, 'Duplication refusée'))
-      .then(() => { onProfilesChanged(); toast.success('Profil duplique') })
+      .then(() => { onProfilesChanged(); toast.success('Profil dupliqué') })
       .catch((e: Error) => toast.error(e.message))
   }
 
-  const handlePatchProfile = (id: number, patch: Partial<Profile>) => {
-    fetch(`${API_URL}/profiles/${id}`, {
-      method: 'PATCH',
-      headers: { ...authHeader(token), 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    })
-      .then(r => lireReponse(r, 'Mise à jour refusée'))
-      .then(() => { onProfilesChanged(); toast.success('Profil mis à jour') })
-      .catch((e: Error) => toast.error(e.message))
+  // Tour UX A2 : les profils servis d'abord ; ceux qu'aucune machine n'utilise sont
+  // repliés, et leurs alertes n'y crient plus en rouge (rien ne casse tant
+  // qu'aucune machine ne s'en sert).
+  // Compté par l'API sur toutes les machines (la liste de l'écran peut être filtrée).
+  const nb = (p: Profile) => p.nb_machines ?? 0
+  const utilises = profiles.filter(p => nb(p) > 0).sort((a, b) => nb(b) - nb(a))
+  const inutilises = profiles.filter(p => nb(p) === 0)
+  const carte = (p: Profile) => {
+    const n = nb(p)
+    const rouge = !!p.resume?.alerte && n > 0
+    return (
+      <div key={p.id} className={`flex items-start justify-between py-2 px-3 border rounded ${rouge ? 'border-red-800/70' : 'border-slate-800/60'}`}>
+        <div className="min-w-0">
+          <span className="text-white text-sm font-medium">{p.name}</span>
+          <span className={`ml-2 osiris-os-badge osiris-os-badge--${p.os}`}>{p.os}</span>
+          {p.machine_type === 'server' && <span className="ml-1 text-[11px] text-amber-500">serveur</span>}
+          <p className="text-xs text-slate-400 mt-0.5">
+            {n ? `Utilisé par ${n} machine${n > 1 ? 's' : ''}` : 'Utilisé par aucune machine'}
+            <span className="text-slate-600"> · {p.locale} · {p.keyboard} · {p.timezone}</span>
+          </p>
+          <ResumeProfil resume={p.resume} />
+        </div>
+        <div className="flex gap-1 ml-3 flex-shrink-0">
+          <button onClick={() => setFormulaire({ edition: true, profil: { ...p } })} className="osiris-action-btn" title="Modifier" aria-label={`Modifier ${p.name}`}><IcoPencil /></button>
+          <button onClick={() => handleCloneProfile(p.id)} className="osiris-action-btn" title="Dupliquer" aria-label={`Dupliquer ${p.name}`}><IcoCopy /></button>
+          <button onClick={() => setConfirmDelete(p)} className="osiris-action-btn osiris-action-btn--danger" title="Supprimer" aria-label={`Supprimer ${p.name}`}><IcoX /></button>
+        </div>
+      </div>
+    )
   }
 
   return (
     <>
-      {/* Profils de déploiement — col-span-2 pour occuper toute la largeur du grid */}
       <div className="osiris-table-wrap p-5 space-y-4 md:col-span-2">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-500">Profils de déploiement</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {profiles.map(p => (
-            <div key={p.id} className={`flex items-start justify-between py-1.5 px-3 border rounded ${p.resume?.alerte ? 'border-red-800/70' : 'border-slate-800/60'}`}>
-              <div className="min-w-0">
-                <span className="text-white text-sm font-medium">{p.name}</span>
-                <span className={`ml-2 osiris-os-badge osiris-os-badge--${p.os}`}>{p.os}</span>
-                {p.machine_type === 'server' && <span className="ml-1 inline-block border border-amber-700/60 text-amber-500 rounded px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider">serveur</span>}
-                <p className="text-[10px] font-mono text-slate-600 mt-0.5">{p.locale} · {p.keyboard} · {p.timezone}</p>
-                {p.os === 'windows' && <p className="text-[10px] font-mono text-slate-500">WIM index: <strong className="text-slate-300">{p.win_index}</strong></p>}
-                <ResumeProfil resume={p.resume} />
-              </div>
-              <div className="flex gap-1 ml-3 flex-shrink-0">
-                <button onClick={() => setEditingProfile(p)} className="osiris-action-btn" title="Editer"><IcoPencil /></button>
-                <button onClick={() => handleCloneProfile(p.id)} className="osiris-action-btn" title="Dupliquer">⎘</button>
-                <button onClick={() => setConfirmDelete(p)} className="osiris-action-btn osiris-action-btn--danger" title="Supprimer"><IcoX /></button>
-              </div>
-            </div>
-          ))}
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-slate-200">Profils de déploiement</h2>
+          <button onClick={() => setFormulaire({ edition: false, profil: { ...EMPTY_PROFILE } })} className="osiris-btn text-xs">+ Nouveau profil</button>
         </div>
-        <form onSubmit={handleCreateProfile} className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-800/50">
-          <input required placeholder="Nom du profil" value={newProfile.name ?? ''} onChange={e => setNewProfile({ ...newProfile, name: e.target.value })} className="osiris-input text-xs col-span-2 sm:col-span-1" />
-          <select value={newProfile.os} onChange={e => setNewProfile({ ...newProfile, os: e.target.value })} className="osiris-input text-xs">
-            <option value="ubuntu">Ubuntu</option>
-            <option value="debian">Debian</option>
-            <option value="windows">Windows</option>
-          </select>
-          <input placeholder="Locale" value={newProfile.locale ?? ''} onChange={e => setNewProfile({ ...newProfile, locale: e.target.value })} className="osiris-input text-xs font-mono" />
-          <input placeholder="Clavier" value={newProfile.keyboard ?? ''} onChange={e => setNewProfile({ ...newProfile, keyboard: e.target.value })} className="osiris-input text-xs font-mono" />
-          <input placeholder="Fuseau horaire" value={newProfile.timezone ?? ''} onChange={e => setNewProfile({ ...newProfile, timezone: e.target.value })} className="osiris-input text-xs font-mono" />
-          {(newProfile.os === 'ubuntu' || newProfile.os === 'debian') && (
-            <>
-              <select value={newProfile.machine_type ?? 'workstation'} onChange={e => setNewProfile({ ...newProfile, machine_type: e.target.value })} className="osiris-input text-xs">
-                <option value="workstation">Poste de travail</option>
-                <option value="server">Serveur</option>
-              </select>
-              <input placeholder="Utilisateur local" value={newProfile.default_user ?? ''} onChange={e => setNewProfile({ ...newProfile, default_user: e.target.value })} className="osiris-input text-xs font-mono" />
-              <input placeholder="Paquets supplémentaires (htop,vim,...)" value={newProfile.extra_packages ?? ''} onChange={e => setNewProfile({ ...newProfile, extra_packages: e.target.value })} className="osiris-input text-xs font-mono col-span-2 sm:col-span-1" />
-              <div className="col-span-2 sm:col-span-3 space-y-1">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Cles SSH autorisees (une par ligne)</p>
-                <textarea rows={3} placeholder="ssh-ed25519 AAAA... user@host" value={newProfile.ssh_authorized_keys ?? ''} onChange={e => setNewProfile({ ...newProfile, ssh_authorized_keys: e.target.value })} className="osiris-input text-[10px] font-mono w-full resize-y" />
-                <p className="text-[9px] text-slate-600">Le compte local est créé au premier démarrage s'il n'existe pas, et ces clés lui ouvrent le SSH. Sans clé, une VM clonée reste inaccessible.</p>
-              </div>
-              <div className="col-span-2 sm:col-span-3 space-y-1">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Temps et dépôts</p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input placeholder="Serveurs NTP (séparés par ,)" value={newProfile.ntp_servers ?? ''}
-                    onChange={e => setNewProfile({ ...newProfile, ntp_servers: e.target.value })}
-                    className="osiris-input text-[10px] font-mono" />
-                  <input placeholder="Miroir apt (http://...)" value={newProfile.apt_mirror ?? ''}
-                    onChange={e => setNewProfile({ ...newProfile, apt_mirror: e.target.value })}
-                    className="osiris-input text-[10px] font-mono" />
-                  <input placeholder="Proxy apt (http://...:3142)" value={newProfile.apt_proxy ?? ''}
-                    onChange={e => setNewProfile({ ...newProfile, apt_proxy: e.target.value })}
-                    className="osiris-input text-[10px] font-mono" />
-                </div>
-                <p className="text-[9px] text-slate-600">Vide = réglages d'origine de l'image. Sur un réseau qui ne sort pas librement, les serveurs publics sont injoignables : viser les contrôleurs de domaine règle l'heure ET l'AD, qui refuse toute authentification au-delà de 5 min d'écart.</p>
-              </div>
-              <div className="col-span-2 sm:col-span-3 space-y-1">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Gabarit des VM créées avec ce profil</p>
-                <div className="grid grid-cols-4 gap-2">
-                  <input type="number" min={1} max={64} title="vCPU" placeholder="vCPU"
-                    value={newProfile.vm_vcpus ?? 2}
-                    onChange={e => setNewProfile({ ...newProfile, vm_vcpus: Number(e.target.value) })}
-                    className="osiris-input text-xs" />
-                  <input type="number" min={512} step={512} title="RAM (Mo)" placeholder="RAM Mo"
-                    value={newProfile.vm_ram_mb ?? 2048}
-                    onChange={e => setNewProfile({ ...newProfile, vm_ram_mb: Number(e.target.value) })}
-                    className="osiris-input text-xs" />
-                  <input type="number" min={8} title="Disque système (Go)" placeholder="Disque Go"
-                    value={newProfile.vm_disk_gb ?? 20}
-                    onChange={e => setNewProfile({ ...newProfile, vm_disk_gb: Number(e.target.value) })}
-                    className="osiris-input text-xs" />
-                  <input type="number" min={0} title="Disque de données /data (Go) — 0 = aucun" placeholder="/data Go"
-                    value={newProfile.vm_data_disk_gb ?? 0}
-                    onChange={e => setNewProfile({ ...newProfile, vm_data_disk_gb: Number(e.target.value) })}
-                    className="osiris-input text-xs" />
-                </div>
-                <p className="text-[9px] text-slate-600">vCPU · RAM (Mo) · disque système (Go) · disque /data (Go, 0 = aucun). Valeurs proposées par défaut à la création d'une VM.</p>
-              </div>
-              <label className="col-span-2 sm:col-span-3 flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-                <input type="checkbox" checked={newProfile.set_root_password ?? false}
-                  onChange={e => setNewProfile({ ...newProfile, set_root_password: e.target.checked })}
-                  className="accent-blue-500" />
-                Mot de passe root de secours (généré, chiffré, visible dans la fiche machine)
-              </label>
-            </>
-          )}
-          {newProfile.os === 'ubuntu' && newProfile.machine_type !== 'server' && (
-            <div className="col-span-2 sm:col-span-3 space-y-1">
-              <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-                <input type="checkbox" checked={newProfile.enable_bitlocker ?? true} onChange={e => setNewProfile({ ...newProfile, enable_bitlocker: e.target.checked })} className="accent-blue-500" />
-                Chiffrer le disque (LUKS lié à la puce TPM, clé de récupération dans OSIRIS)
-              </label>
-              {newProfile.enable_bitlocker && (
-                <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pl-5">
-                  <input type="checkbox" checked={newProfile.bitlocker_pin ?? false} onChange={e => setNewProfile({ ...newProfile, bitlocker_pin: e.target.checked })} className="accent-amber-500" />
-                  PIN à 6 chiffres à chaque démarrage (visible dans la fiche du poste)
-                </label>
-              )}
-              <p className="text-[9px] text-slate-600">PC physique uniquement : le choix se fait à l'installation, il faut redéployer pour le changer.</p>
-            </div>
-          )}
-          {newProfile.os === 'windows' && (
-            <>
-              <div className="col-span-2 sm:col-span-1 space-y-1">
-                <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-                  <input type="checkbox" checked={newProfile.enable_bitlocker ?? true} onChange={e => setNewProfile({ ...newProfile, enable_bitlocker: e.target.checked })} className="accent-blue-500" />
-                  Activer BitLocker (cle de recuperation dans OSIRIS)
-                </label>
-                {newProfile.enable_bitlocker && (
-                  <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pl-5">
-                    <input type="checkbox" checked={newProfile.bitlocker_pin ?? false} onChange={e => setNewProfile({ ...newProfile, bitlocker_pin: e.target.checked })} className="accent-amber-500" />
-                    PIN a 6 chiffres (TPM+PIN - demande a chaque demarrage)
-                  </label>
-                )}
-                <div className="flex items-center gap-2 pt-1">
-                  <label className="text-xs text-slate-400 shrink-0">Rotation LAPS</label>
-                  <select value={newProfile.laps_rotation_days ?? 0} onChange={e => setNewProfile({ ...newProfile, laps_rotation_days: parseInt(e.target.value) })} className="osiris-input text-xs flex-1">
-                    <option value={0}>Desactivee</option>
-                    <option value={30}>Tous les 30 jours</option>
-                    <option value={60}>Tous les 60 jours</option>
-                    <option value={90}>Tous les 90 jours</option>
-                    <option value={180}>Tous les 180 jours</option>
-                  </select>
-                </div>
-              </div>
-              <div className="flex gap-1 col-span-2 sm:col-span-1">
-                <input placeholder="Golden image (vide = install.wim auto)" title="Laissez vide pour utiliser install.wim de l'ISO" value={newProfile.win_image ?? ''} onChange={e => setNewProfile({ ...newProfile, win_image: e.target.value })} className="osiris-input text-xs font-mono flex-1 min-w-0" />
-                <button type="button" title="Parcourir les WIM disponibles" onClick={() => { fetchWims(); setShowWimPicker('new') }} className="osiris-btn text-xs px-2 flex-shrink-0">📂</button>
-              </div>
-              <input type="number" min={1} max={20} placeholder="Index WIM (6=Pro)" title="Index de l'édition dans install.wim (1=Home, 6=Pro)" value={newProfile.win_index ?? 6} onChange={e => setNewProfile({ ...newProfile, win_index: parseInt(e.target.value) || 6 })} className="osiris-input text-xs font-mono" />
-            </>
-          )}
-          <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer col-span-2 sm:col-span-1">
-            <input type="checkbox" checked={newProfile.join_domain ?? true} onChange={e => setNewProfile({ ...newProfile, join_domain: e.target.checked })} className="accent-blue-500" />
-            Joindre l'AD
-          </label>
-          {newProfile.join_domain && (() => {
-            const fiche = ficheDuProfil(newProfile.domain_config_id, domainConfigs)
-            return (
-              <>
-                <select value={newProfile.domain_config_id ?? 0} onChange={e => setNewProfile({ ...newProfile, domain_config_id: Number(e.target.value) })} title="Une fiche Domaine AD centralise le domaine et le compte de jonction d'un client" className="osiris-input text-xs">
-                  <option value={0}>Domaine saisi dans ce profil</option>
-                  {domainConfigs.map(dc => <option key={dc.id} value={dc.id}>{libelleFiche(dc, organizations)}</option>)}
-                </select>
-                {fiche
-                  ? <FicheAdLiee fiche={fiche} className="col-span-2 sm:col-span-2" />
-                  : <input placeholder="Domaine AD" value={newProfile.domain ?? ''} onChange={e => setNewProfile({ ...newProfile, domain: e.target.value })} className="osiris-input text-xs font-mono" />}
-                {compteSaisiDansLeProfil(fiche) && (
-                  <>
-                    <input placeholder="Compte jonction AD (ex: svc-joinpc)" value={newProfile.domain_join_user ?? ''} onChange={e => setNewProfile({ ...newProfile, domain_join_user: e.target.value })} className="osiris-input text-xs font-mono" />
-                    <input type="password" placeholder="Mot de passe jonction AD" value={newProfile.domain_join_password ?? ''} onChange={e => setNewProfile({ ...newProfile, domain_join_password: e.target.value })} className="osiris-input text-xs font-mono col-span-2 sm:col-span-1" />
-                  </>
-                )}
-              </>
-            )
-          })()}
-          {newProfile.os === 'windows' && (() => {
-            const drives: {letter:string,path:string}[] = (() => { try { return JSON.parse(newProfile.network_drives || '[]') } catch { return [] } })()
-            const printers: string[] = (() => { try { return JSON.parse(newProfile.printers || '[]') } catch { return [] } })()
-            return (
-              <div className="col-span-2 sm:col-span-3 space-y-2 pt-1 border-t border-slate-800/40">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Lecteurs réseau</p>
-                {drives.map((d, i) => (
-                  <div key={i} className="flex gap-1">
-                    <input maxLength={1} placeholder="Z" value={d.letter} onChange={e => { const a=[...drives]; a[i]={...a[i],letter:e.target.value.toUpperCase()}; setNewProfile({...newProfile,network_drives:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono w-12 text-center" />
-                    <input placeholder="\\\\serveur\\partage" value={d.path} onChange={e => { const a=[...drives]; a[i]={...a[i],path:e.target.value}; setNewProfile({...newProfile,network_drives:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono flex-1" />
-                    <button type="button" onClick={() => { const a=drives.filter((_,j)=>j!==i); setNewProfile({...newProfile,network_drives:JSON.stringify(a)}) }} className="osiris-action-btn osiris-action-btn--danger"><IcoX /></button>
-                  </div>
-                ))}
-                <button type="button" onClick={() => setNewProfile({...newProfile,network_drives:JSON.stringify([...drives,{letter:'',path:''}])})} className="osiris-btn-ghost text-xs">+ Ajouter un lecteur</button>
-                <p className="text-[9px] uppercase tracking-widest text-slate-600 pt-1">Imprimantes réseau</p>
-                {printers.map((pr, i) => (
-                  <div key={i} className="flex gap-1">
-                    <input placeholder="\\\\serveur\\imprimante" value={pr} onChange={e => { const a=[...printers]; a[i]=e.target.value; setNewProfile({...newProfile,printers:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono flex-1" />
-                    <button type="button" onClick={() => { const a=printers.filter((_,j)=>j!==i); setNewProfile({...newProfile,printers:JSON.stringify(a)}) }} className="osiris-action-btn osiris-action-btn--danger"><IcoX /></button>
-                  </div>
-                ))}
-                <button type="button" onClick={() => setNewProfile({...newProfile,printers:JSON.stringify([...printers,''])})} className="osiris-btn-ghost text-xs">+ Ajouter une imprimante</button>
-              </div>
-            )
-          })()}
-          <div className="col-span-2 sm:col-span-3 space-y-1 pt-1 border-t border-slate-800/40">
-            <p className="text-[9px] uppercase tracking-widest text-slate-600">Script post-install ({newProfile.os === 'windows' ? 'PowerShell' : 'Bash'})</p>
-            <textarea rows={3} placeholder={newProfile.os === 'windows' ? '# PowerShell — ex: Set-ItemProperty -Path ... ' : '# Bash — ex: apt-get install -y ...'} value={newProfile.post_script ?? ''} onChange={e => setNewProfile({...newProfile, post_script: e.target.value})} className="osiris-input text-[10px] font-mono w-full resize-y col-span-2 sm:col-span-3" />
-          </div>
-          {/* Sélecteur d'applications */}
-          {(() => {
-            const os = newProfile.os ?? 'ubuntu'
-            const eligible = apps.filter(a => os === "windows" ? (a.winget_id || a.installer_file) : a.apt_package)
-
-            if (eligible.length === 0) return null
-            const selected = new Set((newProfile.app_ids ?? '').split(',').filter(Boolean))
-            const toggle = (id: number) => {
-              const s = new Set(selected)
-              if (s.has(String(id))) s.delete(String(id)); else s.add(String(id))
-              setNewProfile({ ...newProfile, app_ids: Array.from(s).join(',') })
-            }
-            return (
-              <div className="col-span-2 sm:col-span-3 pt-1 space-y-2">
-                <p className="text-[10px] uppercase tracking-widest text-slate-600 mb-1.5">Applications à installer</p>
-                {os === 'windows' && (
-                  <GoldenImageWarning
-                    winImage={newProfile.win_image ?? ''}
-                    hasSelectedApps={selected.size > 0}
-                    onClearApps={() => setNewProfile({ ...newProfile, app_ids: '' })}
-                  />
-                )}
-                <AppGrid apps={eligible} selected={selected} onToggle={toggle} />
-                <PolitiqueWithSecure apps={eligible} selected={selected} value={newProfile.withsecure_profile_id ?? ''}
-                  onChange={v => setNewProfile({ ...newProfile, withsecure_profile_id: v })} />
-                <EtiquetteGlpi machineType={newProfile.machine_type} value={newProfile.glpi_tag ?? ''}
-                  onChange={v => setNewProfile({ ...newProfile, glpi_tag: v })} />
-              </div>
-            )
-          })()}
-          <button type="submit" className="osiris-btn text-xs px-3 sm:col-start-3">+ Créer</button>
-        </form>
+        {utilises.length > 0 && <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{utilises.map(carte)}</div>}
+        {inutilises.length > 0 && (
+          <details className="osiris-details" open={utilises.length === 0}>
+            <summary>{inutilises.length} profil{inutilises.length > 1 ? 's' : ''} utilisé{inutilises.length > 1 ? 's' : ''} par aucune machine</summary>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">{inutilises.map(carte)}</div>
+          </details>
+        )}
       </div>
 
-      {/* ── Modale : navigateur WIM (z-index au-dessus de la modale d'édition) ── */}
+      {/* ── Modale : navigateur WIM (au-dessus du formulaire) ── */}
       {showWimPicker && (
-        <div className="osiris-overlay" style={{ zIndex: 60 }} {...fermerSiClicDehors(() => setShowWimPicker(null))}>
+        <div className="osiris-overlay" style={{ zIndex: 60 }} {...fermerSiClicDehors(() => setShowWimPicker(false))}>
           <div className="osiris-modal w-full max-w-md">
             <div className="osiris-modal-header">
               <span className="text-sm font-semibold">Fichiers WIM disponibles</span>
-              <button onClick={() => setShowWimPicker(null)} className="osiris-action-btn"><IcoX /></button>
+              <button onClick={() => setShowWimPicker(false)} className="osiris-action-btn" aria-label="Fermer"><IcoX /></button>
             </div>
             <div className="p-4 space-y-1 max-h-80 overflow-y-auto">
-              {wims.length === 0 && <p className="text-xs text-slate-600 font-mono">Aucun fichier WIM trouvé dans {"/srv/data/windows/"}</p>}
+              {wims.length === 0 && <p className="text-xs text-slate-600">Aucun fichier WIM trouvé dans /srv/data/windows/</p>}
               {wims.map(w => (
                 <button key={w.name} type="button"
-                  onClick={() => {
-                    if (showWimPicker === 'new') setNewProfile(p => ({ ...p, win_image: w.is_golden ? w.name : '' }))
-                    else if (editingProfile) setEditingProfile({ ...editingProfile, win_image: w.is_golden ? w.name : '' })
-                    setShowWimPicker(null)
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded text-xs hover:bg-slate-800 transition-colors text-left"
-                >
-                  <div className="flex items-center gap-2">
-                    <span>{w.is_golden ? '🪙' : '💿'}</span>
+                  onClick={() => { maj({ win_image: w.is_golden ? w.name : '' }); setShowWimPicker(false) }}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded text-xs hover:bg-slate-800 transition-colors text-left">
+                  <span className="flex items-center gap-2">
                     <span className="font-mono text-white">{w.name}</span>
-                    {!w.is_golden && <span className="text-[9px] text-slate-600 uppercase">image de base</span>}
-                  </div>
+                    <span className="text-[11px] text-slate-500">{w.is_golden ? 'golden image' : 'image Windows de base'}</span>
+                  </span>
                   <span className="text-slate-500 shrink-0">{w.size_mb.toLocaleString('fr-FR')} Mo</span>
                 </button>
               ))}
             </div>
-            <div className="px-4 pb-4">
-              <p className="text-[10px] text-slate-700 font-mono">Cliquer sur un fichier pour le sélectionner. 🪙 = golden image · 💿 = image Windows de base</p>
-            </div>
           </div>
         </div>
       )}
 
-      {/* ── Modale : édition profil ───────────────────────────────────────── */}
-      {editingProfile && (
-        <div className="osiris-overlay" {...fermerSiClicDehors(() => setEditingProfile(null))}>
-          <div className="osiris-modal">
+      {/* ── Modale : le formulaire de profil (création ou modification) ── */}
+      {formulaire && (
+        <div className="osiris-overlay">
+          <form onSubmit={enregistrer} className="osiris-modal" style={{ maxWidth: '46rem', width: '100%' }}>
             <div className="osiris-modal-header">
-              <span className="font-semibold text-white">Éditer — {editingProfile.name}</span>
-              <button onClick={() => setEditingProfile(null)} className="text-slate-600 hover:text-slate-300 cursor-pointer transition-colors p-1"><IcoX cls="w-4 h-4" /></button>
+              <span className="font-semibold text-white">{formulaire.edition ? `Modifier le profil « ${formulaire.profil.name} »` : 'Nouveau profil'}</span>
+              <button type="button" onClick={() => setFormulaire(null)} aria-label="Fermer" className="text-slate-600 hover:text-slate-300 cursor-pointer transition-colors p-1"><IcoX cls="w-4 h-4" /></button>
             </div>
-            <div className="p-5 space-y-3">
-              {/* Nom et OS, absents jusqu'ici. Sans eux, une copie de profil
-                  restait nommee « (copie) » POUR TOUJOURS et enfermee dans l'OS
-                  de sa source — ce qui rendait la duplication inutilisable des
-                  qu'on voulait le meme profil pour une autre distribution.
-                  L'OS decide aussi de la liste ou le profil apparait au moment
-                  de creer une VM : s'y tromper rend le profil introuvable. */}
-              <div className="grid grid-cols-2 gap-2">
-                <label className="text-xs text-slate-400 self-center">Nom du profil</label>
-                <input className="osiris-input text-xs" defaultValue={editingProfile.name}
-                  onChange={e => setEditingProfile({ ...editingProfile, name: e.target.value })} />
-                <label className="text-xs text-slate-400 self-center">
-                  Systeme
-                  <span className="block text-[9px] text-slate-600 normal-case">
-                    decide ou ce profil apparait
-                  </span>
-                </label>
-                <select value={editingProfile.os}
-                  onChange={e => setEditingProfile({ ...editingProfile, os: e.target.value })}
-                  className="osiris-input text-xs">
-                  <option value="ubuntu">Ubuntu</option>
-                  <option value="debian">Debian</option>
-                  <option value="windows">Windows</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <label className="text-xs text-slate-400 self-center col-span-2">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={editingProfile.join_domain ?? true} onChange={e => setEditingProfile({ ...editingProfile, join_domain: e.target.checked })} className="accent-blue-500" />
-                    <span>Joindre l'AD</span>
-                  </label>
-                </label>
-                {editingProfile.join_domain && (() => {
-                  const fiche = ficheDuProfil(editingProfile.domain_config_id, domainConfigs)
-                  return (<>
-                    <label className="text-xs text-slate-400 self-center">Configuration AD</label>
-                    <select className="osiris-input text-xs" value={editingProfile.domain_config_id ?? 0} onChange={e => setEditingProfile({ ...editingProfile, domain_config_id: Number(e.target.value) })}>
-                      <option value={0}>Domaine saisi dans ce profil</option>
-                      {domainConfigs.map(dc => <option key={dc.id} value={dc.id}>{libelleFiche(dc, organizations)}</option>)}
-                    </select>
-                    {fiche
-                      ? <FicheAdLiee fiche={fiche} className="col-span-2" />
-                      : <>
-                          <label className="text-xs text-slate-400 self-center">Domaine AD</label>
-                          <input className="osiris-input text-xs font-mono" defaultValue={editingProfile.domain} onChange={e => setEditingProfile({ ...editingProfile, domain: e.target.value })} />
-                        </>}
-                    {compteSaisiDansLeProfil(fiche) && (<>
-                      <label className="text-xs text-slate-400 self-center">Compte jonction</label>
-                      <input className="osiris-input text-xs font-mono" defaultValue={editingProfile.domain_join_user} onChange={e => setEditingProfile({ ...editingProfile, domain_join_user: e.target.value })} />
-                      <label className="text-xs text-slate-400 self-center">Mot de passe jonction</label>
-                      <input type="password" className="osiris-input text-xs font-mono" placeholder="(inchangé si vide)" onChange={e => setEditingProfile({ ...editingProfile, domain_join_password: e.target.value })} />
-                    </>)}
-                  </>)
-                })()}
-                {editingProfile.os === 'ubuntu' && editingProfile.machine_type !== 'server' && (
-                  <div className="col-span-2 sm:col-span-3 space-y-1">
-                    <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-                      <input type="checkbox" checked={editingProfile.enable_bitlocker ?? true} onChange={e => setEditingProfile({ ...editingProfile, enable_bitlocker: e.target.checked })} className="accent-blue-500" />
-                      Chiffrer le disque (LUKS lié à la puce TPM, clé de récupération dans OSIRIS)
-                    </label>
-                    {editingProfile.enable_bitlocker && (
-                      <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pl-5">
-                        <input type="checkbox" checked={editingProfile.bitlocker_pin ?? false} onChange={e => setEditingProfile({ ...editingProfile, bitlocker_pin: e.target.checked })} className="accent-amber-500" />
-                        PIN à 6 chiffres à chaque démarrage (visible dans la fiche du poste)
-                      </label>
-                    )}
-                    <p className="text-[9px] text-slate-600">PC physique uniquement : le choix se fait à l'installation, il faut redéployer pour le changer.</p>
-                  </div>
-                )}
-                {editingProfile.os === 'windows' && (<>
-                  <div className="col-span-2 space-y-1">
-                    <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
-                      <input type="checkbox" checked={editingProfile.enable_bitlocker ?? true} onChange={e => setEditingProfile({ ...editingProfile, enable_bitlocker: e.target.checked })} className="accent-blue-500" />
-                      Activer BitLocker (cle de recuperation dans OSIRIS)
-                    </label>
-                    {editingProfile.enable_bitlocker && (
-                      <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer pl-5">
-                        <input type="checkbox" checked={editingProfile.bitlocker_pin ?? false} onChange={e => setEditingProfile({ ...editingProfile, bitlocker_pin: e.target.checked })} className="accent-amber-500" />
-                        PIN a 6 chiffres (TPM+PIN - demande a chaque demarrage)
-                      </label>
-                    )}
-                    <div className="flex items-center gap-2 pt-1">
-                      <label className="text-xs text-slate-400 shrink-0">Rotation LAPS</label>
-                      <select value={editingProfile.laps_rotation_days ?? 0} onChange={e => setEditingProfile({ ...editingProfile, laps_rotation_days: parseInt(e.target.value) })} className="osiris-input text-xs flex-1">
-                        <option value={0}>Desactivee</option>
-                        <option value={30}>Tous les 30 jours</option>
-                        <option value={60}>Tous les 60 jours</option>
-                        <option value={90}>Tous les 90 jours</option>
-                        <option value={180}>Tous les 180 jours</option>
-                      </select>
-                    </div>
-                  </div>
-                  <label className="text-xs text-slate-400 self-center">Index WIM</label>
-                  <input type="number" min={1} max={20} className="osiris-input text-xs font-mono" defaultValue={editingProfile.win_index} onChange={e => setEditingProfile({ ...editingProfile, win_index: parseInt(e.target.value) || 1 })} />
-                  <label className="text-xs text-slate-400 self-center">Golden image</label>
-                  <div className="flex gap-1">
-                    <input className="osiris-input text-xs font-mono flex-1 min-w-0" placeholder="vide = install.wim auto" defaultValue={editingProfile.win_image} onChange={e => setEditingProfile({ ...editingProfile, win_image: e.target.value })} />
-                    <button type="button" title="Parcourir les WIM disponibles" onClick={() => { fetchWims(); setShowWimPicker('edit') }} className="osiris-btn text-xs px-2 flex-shrink-0">📂</button>
-                  </div>
-                </>)}
-                {(editingProfile.os === 'ubuntu' || editingProfile.os === 'debian') && (<>
-                  <label className="text-xs text-slate-400 self-center">Type de machine</label>
-                  <select value={editingProfile.machine_type ?? 'workstation'} onChange={e => setEditingProfile({ ...editingProfile, machine_type: e.target.value })} className="osiris-input text-xs">
-                    <option value="workstation">Poste de travail</option>
-                    <option value="server">Serveur</option>
-                  </select>
-                </>)}
-              </div>
-              {(editingProfile.os === 'ubuntu' || editingProfile.os === 'debian') && (
-                <div className="pt-2 border-t border-slate-800/40 space-y-1">
-                  <p className="text-[9px] uppercase tracking-widest text-slate-600">Cles SSH autorisees (une par ligne)</p>
-                  <textarea rows={3} placeholder="ssh-ed25519 AAAA... user@host" defaultValue={editingProfile.ssh_authorized_keys} onChange={e => setEditingProfile({ ...editingProfile, ssh_authorized_keys: e.target.value })} className="osiris-input text-[10px] font-mono w-full resize-y" />
-                  <p className="text-[9px] text-slate-600">Le compte local est créé au premier démarrage s'il n'existe pas, et ces clés lui ouvrent le SSH. Sans clé, une VM clonée reste inaccessible.</p>
-                  <p className="text-[9px] uppercase tracking-widest text-slate-600 pt-2">Temps et dépôts</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input placeholder="Serveurs NTP (séparés par ,)" defaultValue={editingProfile.ntp_servers}
-                      onChange={e => setEditingProfile({ ...editingProfile, ntp_servers: e.target.value })}
-                      className="osiris-input text-[10px] font-mono" />
-                    <input placeholder="Miroir apt (http://...)" defaultValue={editingProfile.apt_mirror}
-                      onChange={e => setEditingProfile({ ...editingProfile, apt_mirror: e.target.value })}
-                      className="osiris-input text-[10px] font-mono" />
-                    <input placeholder="Proxy apt (http://...:3142)" defaultValue={editingProfile.apt_proxy}
-                      onChange={e => setEditingProfile({ ...editingProfile, apt_proxy: e.target.value })}
-                      className="osiris-input text-[10px] font-mono" />
-                  </div>
-                  <p className="text-[9px] text-slate-600">Vide = réglages d'origine de l'image. Sur un réseau qui ne sort pas librement, les serveurs publics sont injoignables : viser les contrôleurs de domaine règle l'heure ET l'AD, qui refuse toute authentification au-delà de 5 min d'écart.</p>
-                  <p className="text-[9px] uppercase tracking-widest text-slate-600 pt-2">Gabarit des VM créées avec ce profil</p>
-                  <div className="grid grid-cols-4 gap-2">
-                    <input type="number" min={1} max={64} title="vCPU"
-                      value={editingProfile.vm_vcpus ?? 2}
-                      onChange={e => setEditingProfile({ ...editingProfile, vm_vcpus: Number(e.target.value) })}
-                      className="osiris-input text-xs" />
-                    <input type="number" min={512} step={512} title="RAM (Mo)"
-                      value={editingProfile.vm_ram_mb ?? 2048}
-                      onChange={e => setEditingProfile({ ...editingProfile, vm_ram_mb: Number(e.target.value) })}
-                      className="osiris-input text-xs" />
-                    <input type="number" min={8} title="Disque système (Go)"
-                      value={editingProfile.vm_disk_gb ?? 20}
-                      onChange={e => setEditingProfile({ ...editingProfile, vm_disk_gb: Number(e.target.value) })}
-                      className="osiris-input text-xs" />
-                    <input type="number" min={0} title="Disque de données /data (Go) — 0 = aucun"
-                      value={editingProfile.vm_data_disk_gb ?? 0}
-                      onChange={e => setEditingProfile({ ...editingProfile, vm_data_disk_gb: Number(e.target.value) })}
-                      className="osiris-input text-xs" />
-                  </div>
-                  <p className="text-[9px] text-slate-600">vCPU · RAM (Mo) · disque système (Go) · disque /data (Go, 0 = aucun).</p>
-                  <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer pt-1">
-                    <input type="checkbox" checked={editingProfile.set_root_password ?? false}
-                      onChange={e => setEditingProfile({ ...editingProfile, set_root_password: e.target.checked })}
-                      className="accent-blue-500" />
-                    Mot de passe root de secours (généré, chiffré, visible dans la fiche machine)
-                  </label>
-                </div>
-              )}
-              {editingProfile.os === 'windows' && (() => {
-                const drives: {letter:string,path:string}[] = (() => { try { return JSON.parse(editingProfile.network_drives || '[]') } catch { return [] } })()
-                const printers: string[] = (() => { try { return JSON.parse(editingProfile.printers || '[]') } catch { return [] } })()
-                return (
-                  <div className="space-y-2 pt-2 border-t border-slate-800/40">
-                    <p className="text-[9px] uppercase tracking-widest text-slate-600">Lecteurs réseau</p>
-                    {drives.map((d, i) => (
-                      <div key={i} className="flex gap-1">
-                        <input maxLength={1} placeholder="Z" value={d.letter} onChange={e => { const a=[...drives]; a[i]={...a[i],letter:e.target.value.toUpperCase()}; setEditingProfile({...editingProfile,network_drives:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono w-12 text-center" />
-                        <input placeholder="\\\\serveur\\partage" value={d.path} onChange={e => { const a=[...drives]; a[i]={...a[i],path:e.target.value}; setEditingProfile({...editingProfile,network_drives:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono flex-1" />
-                        <button type="button" onClick={() => { const a=drives.filter((_,j)=>j!==i); setEditingProfile({...editingProfile,network_drives:JSON.stringify(a)}) }} className="osiris-action-btn osiris-action-btn--danger"><IcoX /></button>
-                      </div>
-                    ))}
-                    <button type="button" onClick={() => setEditingProfile({...editingProfile,network_drives:JSON.stringify([...drives,{letter:'',path:''}])})} className="osiris-btn-ghost text-xs">+ Ajouter un lecteur</button>
-                    <p className="text-[9px] uppercase tracking-widest text-slate-600 pt-1">Imprimantes réseau</p>
-                    {printers.map((pr, i) => (
-                      <div key={i} className="flex gap-1">
-                        <input placeholder="\\\\serveur\\imprimante" value={pr} onChange={e => { const a=[...printers]; a[i]=e.target.value; setEditingProfile({...editingProfile,printers:JSON.stringify(a)}) }} className="osiris-input text-xs font-mono flex-1" />
-                        <button type="button" onClick={() => { const a=printers.filter((_,j)=>j!==i); setEditingProfile({...editingProfile,printers:JSON.stringify(a)}) }} className="osiris-action-btn osiris-action-btn--danger"><IcoX /></button>
-                      </div>
-                    ))}
-                    <button type="button" onClick={() => setEditingProfile({...editingProfile,printers:JSON.stringify([...printers,''])})} className="osiris-btn-ghost text-xs">+ Ajouter une imprimante</button>
-                  </div>
-                )
-              })()}
-              <div className="pt-2 border-t border-slate-800/40 space-y-1">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600">Script post-install ({editingProfile.os === 'windows' ? 'PowerShell' : 'Bash'})</p>
-                <textarea rows={3} placeholder={editingProfile.os === 'windows' ? '# PowerShell' : '# Bash'} defaultValue={editingProfile.post_script} onChange={e => setEditingProfile({...editingProfile, post_script: e.target.value})} className="osiris-input text-[10px] font-mono w-full resize-y" />
-              </div>
-              {/* Sélecteur d'applications */}
-              {(() => {
-                const eligible = apps.filter(a => editingProfile.os === "windows" ? (a.winget_id || a.installer_file) : a.apt_package)
-                if (eligible.length === 0) return null
-                const selected = new Set((editingProfile.app_ids ?? '').split(',').filter(Boolean))
-                const toggle = (id: number) => {
-                  const s = new Set(selected)
-                  if (s.has(String(id))) s.delete(String(id)); else s.add(String(id))
-                  setEditingProfile({ ...editingProfile, app_ids: Array.from(s).join(',') })
-                }
-                return (
-                  <div className="space-y-2">
-                    <p className="text-[10px] uppercase tracking-widest text-slate-600 mb-1.5">Applications à installer</p>
-                    {editingProfile.os === 'windows' && (
-                      <GoldenImageWarning
-                        winImage={editingProfile.win_image ?? ''}
-                        hasSelectedApps={selected.size > 0}
-                        onClearApps={() => setEditingProfile({ ...editingProfile, app_ids: '' })}
-                      />
-                    )}
-                    <AppGrid apps={eligible} selected={selected} onToggle={toggle} />
-                    <PolitiqueWithSecure apps={eligible} selected={selected} value={editingProfile.withsecure_profile_id ?? ''}
-                      onChange={v => setEditingProfile({ ...editingProfile, withsecure_profile_id: v })} />
-                    <EtiquetteGlpi machineType={editingProfile.machine_type} value={editingProfile.glpi_tag ?? ''}
-                      onChange={v => setEditingProfile({ ...editingProfile, glpi_tag: v })} />
-                  </div>
-                )
-              })()}
-              <div className="flex gap-2 justify-end pt-2">
-                <button onClick={() => setEditingProfile(null)} className="osiris-btn-ghost text-xs">Annuler</button>
-                <button onClick={() => { handlePatchProfile(editingProfile.id!, editingProfile); setEditingProfile(null) }} className="osiris-btn text-xs">Enregistrer</button>
+            <div className="p-5">
+              <FormulaireProfil profil={formulaire.profil} maj={maj} edition={formulaire.edition}
+                apps={apps} domainConfigs={domainConfigs} organizations={organizations}
+                onParcourirWim={() => { fetchWims(); setShowWimPicker(true) }} />
+              <div className="flex gap-2 justify-end pt-5">
+                <button type="button" onClick={() => setFormulaire(null)} className="osiris-btn-ghost text-xs">Annuler</button>
+                <button type="submit" className="osiris-btn text-xs">{formulaire.edition ? 'Enregistrer' : 'Créer le profil'}</button>
               </div>
             </div>
-          </div>
+          </form>
         </div>
       )}
 
-      {/* ── Modale : confirmation suppression profil (z-index au-dessus de l'édition) ── */}
+      {/* ── Modale : confirmation suppression profil ── */}
       {confirmDelete && (
         <div className="osiris-overlay" style={{ zIndex: 60 }} {...fermerSiClicDehors(() => setConfirmDelete(null))}>
           <div className="osiris-modal osiris-modal--danger">
             <div className="osiris-modal-header" style={{ borderBottomColor: 'rgba(185,28,28,0.25)' }}>
-              <h2 className="text-xs font-bold uppercase tracking-widest text-red-400">Confirmer la suppression</h2>
+              <h2 className="text-sm font-semibold text-red-400">Supprimer ce profil ?</h2>
             </div>
             <div className="p-6 space-y-5">
               <p className="text-sm text-slate-400">
                 Le profil <span className="font-mono text-white">{confirmDelete.name}</span> sera définitivement supprimé.
+                {nb(confirmDelete) > 0 && <> Il est utilisé par <b className="text-white">{nb(confirmDelete)} machine{nb(confirmDelete) > 1 ? 's' : ''}</b>.</>}
               </p>
-              <p className="text-xs text-slate-600">Cette action est <span className="text-red-400 font-semibold">irréversible</span>.</p>
               <div className="flex gap-3 justify-end">
                 <button onClick={() => setConfirmDelete(null)} className="osiris-btn-ghost">Annuler</button>
                 <button onClick={() => { handleDeleteProfile(confirmDelete.id); setConfirmDelete(null) }} className="osiris-btn osiris-btn--danger">Supprimer</button>

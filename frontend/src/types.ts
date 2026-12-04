@@ -210,6 +210,8 @@ export interface Profile {
   id: number;
   name: string;
   os: string;
+  /** Machines qui suivent ce profil, comptées par l'API sur tout le parc. */
+  nb_machines?: number;
   locale: string;
   keyboard: string;
   timezone: string;

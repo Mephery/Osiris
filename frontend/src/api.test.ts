@@ -44,7 +44,9 @@ describe('toute écriture vérifie sa réponse', () => {
       const suite = code.slice(m.index! + 6)
       const prochain = suite.search(/fetch\(/)
       const chaine = code.slice(m.index!, m.index! + 6 + (prochain === -1 ? 900 : Math.min(prochain, 900)))
-      const methode = /method:\s*'(\w+)'/.exec(chaine.slice(0, 400))?.[1] ?? 'GET'
+      // « method: cond ? 'PATCH' : 'POST' » compte aussi : le formulaire unique de
+      // profil (création ou modification) échappait sinon au contrôle.
+      const methode = /method:\s*(?:[\w.!]+\s*\?\s*)?'(\w+)'/.exec(chaine.slice(0, 400))?.[1] ?? 'GET'
       const ligne = code.slice(0, m.index!).split('\n').length
       return { ou: `${fichier}:${ligne}`, methode, chaine }
     }),
