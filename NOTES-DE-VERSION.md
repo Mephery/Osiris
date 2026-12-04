@@ -9,6 +9,21 @@ l'interface, à côté de l'état de connexion, et dans `/health`.
 
 ---
 
+## 2026.12.2 — 4 décembre 2026
+
+### Correction
+
+- La confirmation de redéploiement pouvait annoncer une machine « installée il
+  y a 42 jours » au lieu de 43 quand un changement d'heure tombait entre la date
+  d'installation et aujourd'hui. Les jours sont désormais comptés sur le
+  calendrier.
+
+### Après la mise à jour
+
+Rien à faire.
+
+---
+
 ## 2026.12.1 — 4 décembre 2026
 
 Première version numérotée. Elle rassemble le travail des dernières semaines.
