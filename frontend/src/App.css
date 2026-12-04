@@ -189,6 +189,18 @@ body {
   :root[data-theme="light"] .osiris-pastille--attention { color: rgb(180, 83, 9); }
   :root[data-theme="light"] .osiris-pastille--echec     { color: var(--danger); }
 
+  /* ─── Sections repliables de la fiche (tour UX F1) ──────────────────────── */
+  .osiris-details { border-top: 1px solid var(--border-soft); padding-top: 10px; }
+  .osiris-details > summary {
+    cursor: pointer; list-style: none;
+    font-size: 0.75rem; font-weight: 600; color: var(--text-muted);
+  }
+  .osiris-details > summary::-webkit-details-marker { display: none; }
+  .osiris-details > summary::before { content: '▸'; display: inline-block; width: 1em; color: var(--text-dim); transition: transform 0.12s; }
+  .osiris-details[open] > summary::before { transform: rotate(90deg); }
+  .osiris-details > summary:hover { color: var(--text-bright); }
+  section .osiris-details { border-top: none; padding-top: 0; }
+
   /* ─── Puces de comptage qui filtrent la liste (tour UX M7) ─────────────── */
   .osiris-puce {
     display: inline-flex; align-items: baseline; gap: 6px;

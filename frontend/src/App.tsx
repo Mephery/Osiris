@@ -1737,6 +1737,11 @@ export default function App() {
             }}
             onStatutForce={() => { openDetail(machine.mac); fetchAll(auth.token, selectedOrg) }}
             onAdressageModifie={() => { openDetail(machine.mac); fetchAll(auth.token, selectedOrg) }}
+            clientName={machine.organization_id ? orgName(machine.organization_id) : (machine.client || null)}
+            onModifier={() => { setDetailMac(null); openEdit(machine) }}
+            onCopier={copiable(machine) ? () => { setDetailMac(null); openCopie(machine) } : undefined}
+            onRedeployer={machine.status === 'deployed' || machine.status === 'failed' ? () => handleRedeploy(machine) : undefined}
+            redeploiementEnCours={redeployingMac === machine.mac}
             vm={machine.proxmox_vm_id ? {
               consoleUrl,
               powerState: vmPowerState[machine.mac] ?? null,

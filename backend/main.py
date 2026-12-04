@@ -5233,6 +5233,27 @@ def remplacer_materiel(mac: str, body: RemplacementMateriel, current_user: User 
     return {"mac": nouvelle, "ancienne_mac": ancienne}
 
 
+@app.get("/machines/{mac}/controles", dependencies=[Depends(get_current_user)])
+def get_machine_controles(mac: str):
+    """Les contrôles de fin d'installation (smoke tests) d'une machine, en détail.
+
+    La liste des machines n'en donne que les NOMS en échec : la fiche affichait
+    donc « Alertes détectées » sans pouvoir dire lesquelles, ni avec quel détail
+    (tour UX du 04/12, F2). Lecture seule."""
+    clean_mac = validate_mac(mac)
+    with Session(engine) as session:
+        machine = session.exec(select(Machine).where(Machine.mac == clean_mac)).first()
+        if not machine:
+            raise HTTPException(status_code=404, detail="Machine introuvable")
+        try:
+            brut = json.loads(machine.smoke_results or "[]")
+        except ValueError:
+            brut = []
+        tests = [{"name": str(t.get("name", "")), "ok": bool(t.get("ok")), "detail": str(t.get("detail") or "")}
+                 for t in brut if isinstance(t, dict)]
+        return {"statut": machine.smoke_status or "", "tests": tests}
+
+
 @app.get("/machines/{mac}/history", dependencies=[Depends(get_current_user)])
 def get_machine_history(mac: str):
     """Retourne les 20 derniers événements de déploiement pour une machine."""

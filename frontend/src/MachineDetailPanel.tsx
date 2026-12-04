@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Coline Derycke. See LICENSE.
 import { libelleStatut } from './statuts'
 import { MotDePasseLisible } from './MotDePasseLisible'
-import { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Machine, DeploymentEvent, SnapshotEntry } from './types'
 import { authHeader } from './types'
@@ -11,6 +11,7 @@ import { commandeSsh, ecartAvecLaFiche, provenanceAdresse, type AdresseMachine }
 import { AdressageVm } from './AdressageVm'
 import { IcoX, IcoTerminal, IcoCamera, IcoDownload } from './icons'
 import { premierDemarrageInacheve } from './filtresMachines'
+import { etatLigne } from './etatLigne'
 import { fermerSiClicDehors } from './clicDehors'
 import { RemplacerMateriel } from './RemplacerMateriel'
 import { ForcerStatut } from './ForcerStatut'
@@ -58,6 +59,26 @@ interface MachineDetailPanelProps {
   /** Adressage déclaré corrigé : relire la liste. */
   onAdressageModifie: () => void
   vm?: VmProps
+  /** Organisation (ou client libre) de la machine, pour la fiche d'information. */
+  clientName: string | null
+  /** Actions dans la fiche (tour UX F1) : plus besoin de la fermer pour agir. */
+  onModifier: () => void
+  onCopier?: () => void
+  onRedeployer?: () => void
+  redeploiementEnCours?: boolean
+}
+
+interface Controle { name: string; ok: boolean; detail: string }
+
+/** Une ligne de la fiche d'information. Hors du composant : redéfinie à chaque
+ *  rendu, elle remonterait ses champs (et leur saisie) à chaque mise à jour reçue. */
+function Info({ libelle, children }: { libelle: string; children: React.ReactNode }) {
+  return (
+    <>
+      <dt className="text-xs text-slate-500">{libelle}</dt>
+      <dd className="text-xs text-slate-200 min-w-0 break-words">{children}</dd>
+    </>
+  )
 }
 
 const copy = (text: string, label: string) => {
@@ -68,6 +89,7 @@ const copy = (text: string, label: string) => {
 export function MachineDetailPanel({
   machine, token, isAdmin, profileName, deployLog, onDownloadLog, history, bitlocker, onFetchBitlockerKey,
   lapsPassword, onFetchLapsPassword, onSaveUserName, onSaveUserEmail, onSaveNotes, onClose, onMaterielRemplace, onStatutForce, onAdressageModifie, vm,
+  clientName, onModifier, onCopier, onRedeployer, redeploiementEnCours,
 }: MachineDetailPanelProps) {
   const logRef = useRef<HTMLPreElement | null>(null)
   // Heure d'ouverture de la fiche : le rendu doit rester pur (pas de Date.now() dedans).
@@ -88,6 +110,21 @@ export function MachineDetailPanel({
       .then(() => { setCompteRetire(true); toast.success(`« ${nom} » retiré de la fiche`) })
       .catch((e: Error) => toast.error(e.message))
   }
+  // Les contrôles en détail : la liste n'en transporte que les noms en échec.
+  const [controles, setControles] = useState<Controle[] | null>(null)
+  useEffect(() => {
+    let annule = false
+    fetch(`${API_URL}/machines/${machine.mac}/controles`, { headers: authHeader(token) })
+      .then(r => r.ok ? r.json() : null)
+      .then((c: { tests: Controle[] } | null) => { if (!annule) setControles(c?.tests ?? []) })
+      .catch(() => { if (!annule) setControles([]) })
+    return () => { annule = true }
+  }, [machine.mac, machine.smoke_status, token])
+  const etat = etatLigne(machine, ouvertA)
+  const fmtDate = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const enEchec = (controles ?? []).filter(t => !t.ok)
+  const reussis = (controles ?? []).filter(t => t.ok)
+
   useEffect(() => {
     let annule = false
     fetch(`${API_URL}/machines/${machine.mac}/adresse`, { headers: authHeader(token) })
@@ -97,67 +134,35 @@ export function MachineDetailPanel({
     return () => { annule = true }
   }, [machine.mac, machine.status, machine.ip_cidr, token])
 
+  const fmtMac = (m: string) => m.match(/.{1,2}/g)?.join(':').toUpperCase()
+
   return (
     <div className="osiris-sheet-overlay" {...fermerSiClicDehors(onClose)}>
       <div className="osiris-sheet">
-        <div className="osiris-modal-header flex-shrink-0">
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-white font-mono truncate">{machine.hostname}</h2>
-            <p className="text-[10px] font-mono text-slate-600">{machine.mac.match(/.{1,2}/g)?.join(':').toUpperCase()}{profileName ? ` · ${profileName}` : ''}</p>
-            {/* L'OU a quitté la liste (tour UX M6) : elle se lit ici. */}
-            {machine.ou && <p className="text-[11px] font-mono text-slate-500 break-all" title="Unité d'organisation Active Directory">{machine.ou}</p>}
-            {machine.deploy_mac && (
-              /* Adaptateur USB-Ethernet affecté à ce déploiement. Disparaît tout seul
-                 une fois la machine déployée : OSIRIS libère le dongle. */
-              <p className="text-[10px] font-mono text-amber-600/80" title="Adaptateur USB-Ethernet affecté à ce déploiement — libéré automatiquement une fois la machine déployée">
-                dongle : {machine.deploy_mac.match(/.{1,2}/g)?.join(':').toUpperCase()}
-              </p>
-            )}
+        {/* ── En-tête : qui, dans quel état, et quoi faire (tour UX F1) ── */}
+        <div className="osiris-modal-header flex-shrink-0 items-start">
+          <div className="min-w-0 space-y-1.5">
+            <h2 className="text-lg font-bold text-white font-mono truncate">{machine.hostname}</h2>
+            <p className="text-xs text-slate-400">{[clientName, profileName].filter(Boolean).join(' · ') || 'Sans organisation ni profil'}</p>
+            <p className="flex items-center gap-2 flex-wrap">
+              <span className={`osiris-pastille osiris-pastille--${etat.ton}`}>{etat.libelle}</span>
+              {etat.detail && <span className={`text-xs ${etat.ton === 'attention' ? 'text-amber-400' : 'text-slate-400'}`}>{etat.detail}</span>}
+              {etat.acquitte && <span className="text-xs text-emerald-600">vu ✓</span>}
+            </p>
+            <div className="flex items-center gap-2 flex-wrap pt-1">
+              <button onClick={onModifier} className="osiris-btn-contour text-xs">Modifier</button>
+              {onCopier && <button onClick={onCopier} className="osiris-btn-contour text-xs">Copier la fiche</button>}
+              {onRedeployer && (
+                <button onClick={onRedeployer} disabled={redeploiementEnCours} className="osiris-btn-contour osiris-btn-contour--danger text-xs">
+                  {redeploiementEnCours ? 'Redéploiement…' : 'Redéployer…'}
+                </button>
+              )}
+            </div>
           </div>
-          <button onClick={onClose} className="text-slate-600 hover:text-slate-300 cursor-pointer transition-colors p-1 flex-shrink-0"><IcoX cls="w-4 h-4" /></button>
+          <button onClick={onClose} aria-label="Fermer la fiche" className="text-slate-600 hover:text-slate-300 cursor-pointer transition-colors p-1 flex-shrink-0"><IcoX cls="w-4 h-4" /></button>
         </div>
 
-        <div className="osiris-sheet-body p-5 space-y-4">
-          {/* ── Adresse IP : d'où on la tient, et la commande pour s'y connecter ── */}
-          <div>
-            <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">Adresse IP</p>
-            {adresse === null ? (
-              <p className="text-[10px] font-mono text-slate-700">Lecture…</p>
-            ) : (() => {
-              const prov = provenanceAdresse(adresse)
-              const ssh = commandeSsh(adresse)
-              return (
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {adresse.ip && (
-                      <button onClick={() => copy(adresse.ip, 'Adresse')} title="Copier l'adresse"
-                        className="text-sm font-mono text-white hover:text-blue-300 cursor-pointer">
-                        {adresse.ip}
-                      </button>
-                    )}
-                    <span className={`text-[10px] font-mono ${prov.sure ? 'text-green-400' : 'text-amber-500'}`}>
-                      {prov.sure ? '●' : '○'} {prov.texte}
-                    </span>
-                  </div>
-                  {adresse.ips.length > 1 && (
-                    <p className="text-[10px] font-mono text-slate-500">Autres adresses de la carte : {adresse.ips.filter(i => i !== adresse.ip).join(', ')}</p>
-                  )}
-                  {ssh && (
-                    <button onClick={() => copy(ssh, 'Commande SSH')}
-                      className="osiris-btn text-[10px] px-2 py-0.5 font-mono flex items-center gap-1"
-                      title="Copier la commande de connexion">
-                      <IcoTerminal cls="w-3 h-3" /> {ssh}
-                    </button>
-                  )}
-                  {machine.hypervisor_id != null && (
-                    <AdressageVm machine={machine} token={token} ecart={ecartAvecLaFiche(adresse)}
-                      onModifie={onAdressageModifie} />
-                  )}
-                </div>
-              )
-            })()}
-          </div>
-
+        <div className="osiris-sheet-body p-5 space-y-5">
           {/* ── Échec : la cause, écrite par OSIRIS, en tête de fiche ── */}
           {machine.status === 'failed' && (
             <div className="rounded border border-red-500/40 bg-red-500/10 p-3 space-y-1.5">
@@ -199,161 +204,125 @@ export function MachineDetailPanel({
             </div>
           )}
 
-          {/* ── Journal de déploiement (style terminal) ── */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <p className="text-[9px] uppercase tracking-widest text-slate-600">
-                {machine.status === 'deploying' ? 'Logs en direct' : 'Journal de déploiement'}
-              </p>
-              {/* Toujours proposé, même sans ligne à l'écran : le .txt sert l'historique
-                  complet, y compris les tentatives précédant le déploiement courant. */}
-              <button
-                onClick={onDownloadLog}
-                className="osiris-btn text-[10px] px-2 py-0.5 flex items-center gap-1"
-                title="Télécharger le journal complet (toutes les tentatives) au format .txt"
-              >
-                <IcoDownload cls="w-3 h-3" /> .txt
-              </button>
-            </div>
-            {deployLog.length > 0 ? (
-              <pre ref={logRef} className="osiris-terminal text-[11px] font-mono leading-relaxed whitespace-pre-wrap">
-                {deployLog.join('\n')}
-                {machine.status === 'deploying' && <span className="osiris-terminal-cursor" />}
-              </pre>
-            ) : (
-              <p className="text-[10px] font-mono text-slate-700">Aucune ligne pour le déploiement en cours</p>
-            )}
-          </div>
+          {/* ── Contrôles de fin d'installation, en détail (tour UX F2) ── */}
+          {machine.smoke_status && (
+            <section>
+              <h3 className="text-xs font-semibold text-slate-400 mb-1.5">
+                Contrôles de fin d'installation
+                <span className={`ml-2 ${enEchec.length ? 'text-amber-400' : 'text-emerald-500'}`}>
+                  {controles === null ? '' : enEchec.length ? `${enEchec.length} en échec sur ${controles.length}` : `tous réussis (${controles.length})`}
+                </span>
+              </h3>
+              {controles === null ? (
+                <p className="text-xs text-slate-600">Lecture…</p>
+              ) : (
+                <>
+                  {enEchec.length > 0 && (
+                    <ul className="space-y-1.5 mb-2">
+                      {enEchec.map(t => (
+                        <li key={t.name} className="rounded border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+                          <p className="text-xs font-semibold text-amber-300">{t.name}</p>
+                          {t.detail && <p className="text-xs text-slate-300 mt-0.5">{t.detail}</p>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {reussis.length > 0 && (
+                    <details className="osiris-details">
+                      <summary>{reussis.length} contrôle{reussis.length > 1 ? 's' : ''} réussi{reussis.length > 1 ? 's' : ''}</summary>
+                      <ul className="mt-1.5 space-y-0.5">
+                        {reussis.map(t => (
+                          <li key={t.name} className="text-xs text-slate-400 flex gap-2">
+                            <span className="text-emerald-500">✓</span><span>{t.name}</span>
+                            {t.detail && <span className="text-slate-600">{t.detail}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              )}
+            </section>
+          )}
 
-          {/* ── Statut déclaré à la main (fiche que plus rien ne met à jour) ── */}
-          <ForcerStatut machine={machine} token={token} onForce={onStatutForce} />
-
-          {/* ── Historique ── */}
-          <div>
-            <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">Historique des déploiements</p>
-            {history.length === 0 ? (
-              <p className="text-[10px] font-mono text-slate-700">Aucun événement enregistré</p>
-            ) : (
-              <div className="space-y-px">
-                {history.map(ev => {
-                  const colors: Record<string, string> = {
-                    deployed: 'text-green-400', deploying: 'text-blue-400',
-                    pending: 'text-slate-400', failed: 'text-red-400',
-                  }
-                  const d = new Date(ev.timestamp)
-                  const fmt = d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+          {/* ── Fiche d'information : tout ce qu'on sait de la machine, OU comprise
+               (tour UX M6 : « une fiche d'information avec toutes les infos »). ── */}
+          <section>
+            <h3 className="text-xs font-semibold text-slate-400 mb-2">Informations</h3>
+            <dl className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+              <Info libelle="Adresse IP">
+            {adresse === null ? (
+                  <p className="text-[10px] font-mono text-slate-700">Lecture…</p>
+                ) : (() => {
+                  const prov = provenanceAdresse(adresse)
+                  const ssh = commandeSsh(adresse)
                   return (
-                    <div key={ev.id} className="flex items-center gap-3 text-[10px] font-mono py-0.5">
-                      <span className="text-slate-600 shrink-0">{fmt}</span>
-                      <span className={`font-bold w-20 shrink-0 ${colors[ev.status] ?? 'text-slate-400'}`}>{libelleStatut(ev.status)}</span>
-                      <span className="text-slate-500 shrink-0">{ev.os || '-'}</span>
-                      <span className="text-slate-600 truncate">{ev.profile_name || '-'}</span>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {adresse.ip && (
+                          <button onClick={() => copy(adresse.ip, 'Adresse')} title="Copier l'adresse"
+                            className="text-sm font-mono text-white hover:text-blue-300 cursor-pointer">
+                            {adresse.ip}
+                          </button>
+                        )}
+                        <span className={`text-[10px] font-mono ${prov.sure ? 'text-green-400' : 'text-amber-500'}`}>
+                          {prov.sure ? '●' : '○'} {prov.texte}
+                        </span>
+                      </div>
+                      {adresse.ips.length > 1 && (
+                        <p className="text-[10px] font-mono text-slate-500">Autres adresses de la carte : {adresse.ips.filter(i => i !== adresse.ip).join(', ')}</p>
+                      )}
+                      {ssh && (
+                        <button onClick={() => copy(ssh, 'Commande SSH')}
+                          className="osiris-btn text-[10px] px-2 py-0.5 font-mono flex items-center gap-1"
+                          title="Copier la commande de connexion">
+                          <IcoTerminal cls="w-3 h-3" /> {ssh}
+                        </button>
+                      )}
+                      {machine.hypervisor_id != null && (
+                        <AdressageVm machine={machine} token={token} ecart={ecartAvecLaFiche(adresse)}
+                          onModifie={onAdressageModifie} />
+                      )}
                     </div>
                   )
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* ── Smoke tests ── */}
-          {machine.smoke_status && (
-            <div>
-              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">
-                Smoke tests
-                <span className={`ml-2 font-bold ${machine.smoke_status === 'ok' ? 'text-emerald-500' : 'text-amber-400'}`}>
-                  {machine.smoke_status === 'ok' ? 'Tous OK' : 'Alertes détectées'}
-                </span>
-              </p>
-              <div className="space-y-px">
-                {(() => {
-                  try {
-                    const tests: { name: string; ok: boolean; detail?: string }[] = JSON.parse(machine.smoke_results ?? '[]')
-                    return tests.map((t, i) => (
-                      <div key={i} className="flex items-center gap-2 text-[10px] font-mono py-0.5">
-                        <span className={`w-3 h-3 rounded-full shrink-0 ${t.ok ? 'bg-emerald-600' : 'bg-amber-500'}`} />
-                        <span className={t.ok ? 'text-slate-400' : 'text-amber-300'}>{t.name}</span>
-                        {t.detail && !t.ok && <span className="text-slate-600">- {t.detail}</span>}
-                      </div>
-                    ))
-                  } catch { return null }
                 })()}
-              </div>
-            </div>
-          )}
-
-          {/* ── Inventaire materiel ── */}
-          {(machine.hw_model || machine.hw_serial || machine.hw_cpu || machine.hw_disk_gb) && (
-            <div>
-              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">Inventaire matériel</p>
-              <div className="flex flex-wrap gap-4 text-[10px] font-mono">
-                {machine.hw_model && <span className="text-slate-400">{machine.hw_model}</span>}
-                {machine.hw_cpu && <span className="text-slate-500">{machine.hw_cpu}</span>}
-                {machine.hw_ram_gb ? <span className="text-slate-500">{machine.hw_ram_gb} Go RAM</span> : null}
-                {machine.hw_disk_gb ? <span className="text-slate-500">{machine.hw_disk_gb} Go {machine.hw_disk_type || 'disque'}</span> : null}
-                {machine.hw_serial && <span className="text-slate-600">S/N : {machine.hw_serial}</span>}
-              </div>
-            </div>
-          )}
-
-          {/* ── Remplacer le matériel (admins, PC physiques) ── */}
-          {isAdmin && machine.hypervisor_id == null && (
-            <RemplacerMateriel machine={machine} token={token} onRemplace={onMaterielRemplace} />
-          )}
-
-          {/* ── Chiffrement du disque (admins uniquement) : BitLocker, ou LUKS + TPM
-               sur un poste Ubuntu (mêmes champs, même route). ── */}
-          {isAdmin && (machine.os === 'windows' || machine.os === 'ubuntu') && (
-            <div>
-              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">
-                {machine.os === 'windows' ? 'BitLocker' : 'Chiffrement du disque (LUKS + TPM)'}
-              </p>
-              {machine.has_bitlocker ? (
-                bitlocker ? (
-                  <div className="space-y-1.5">
-                    {bitlocker.pin && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-[9px] text-slate-600 w-24 shrink-0">PIN (6 chiffres)</span>
-                        <span className="font-mono text-[12px] text-amber-400 tracking-[0.2em]">{bitlocker.pin}</span>
-                        <button onClick={() => copy(bitlocker.pin!, 'PIN')} className="osiris-btn text-[10px] px-2 py-0.5">Copier</button>
-                      </div>
-                    )}
-                    {bitlocker.key && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-[9px] text-slate-600 w-24 shrink-0">{machine.os === 'windows' ? 'Cle 48 chiffres' : 'Cle de recuperation'}</span>
-                        <span className="font-mono text-[10px] text-slate-300 tracking-wider break-all">{bitlocker.key}</span>
-                        <button onClick={() => copy(bitlocker.key!, 'Cle')} className="osiris-btn text-[10px] px-2 py-0.5">Copier</button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <button onClick={onFetchBitlockerKey} className="osiris-btn text-[10px] px-2 py-1">Afficher les clés</button>
-                )
-              ) : (
-                <span className="text-[10px] font-mono text-slate-700">Aucune clé enregistrée</span>
+              </Info>
+              <Info libelle="Adresse MAC"><span className="font-mono">{fmtMac(machine.mac)}</span></Info>
+              {machine.deploy_mac && (
+                <Info libelle="Adaptateur USB">
+                  <span className="font-mono text-amber-500" title="Libéré automatiquement une fois la machine déployée">{fmtMac(machine.deploy_mac)}</span>
+                </Info>
               )}
-            </div>
-          )}
-
-          {/* ── Compte de la personne de cette VM : recréé à chaque redéploiement ── */}
-          {isAdmin && machine.compte_vm && !compteRetire && (
-            <div>
-              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">Compte de la VM</p>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-mono text-white">{machine.compte_vm.nom}</span>
-                <span className="text-[10px] font-mono text-slate-500">{machine.compte_vm.sudo ? 'avec sudo' : 'sans sudo'} · recréé à chaque redéploiement</span>
-                <button onClick={() => retirerCompte(machine.compte_vm!.nom)}
-                  className="osiris-btn text-[10px] px-2 py-0.5"
-                  title="Le compte reste sur la VM : la fiche cesse seulement de le recréer. À faire quand il a été supprimé ou remplacé à la main.">
-                  Retirer de la fiche
-                </button>
-              </div>
-            </div>
-          )}
+              <Info libelle="Client">{clientName || '—'}</Info>
+              <Info libelle="Profil">{profileName || '—'}</Info>
+              <Info libelle="Système">{machine.os === 'windows' ? 'Windows' : machine.os === 'ubuntu' ? 'Ubuntu' : machine.os === 'debian' ? 'Debian' : machine.os}{vm ? ' (machine virtuelle)' : ''}</Info>
+              <Info libelle="OU Active Directory">{machine.ou ? <span className="font-mono">{machine.ou}</span> : '—'}</Info>
+              {machine.deployed_at && <Info libelle="Déployée le">{fmtDate(machine.deployed_at)}</Info>}
+              {machine.hw_model && <Info libelle="Modèle">{machine.hw_model}</Info>}
+              {machine.hw_serial && <Info libelle="N° de série"><span className="font-mono">{machine.hw_serial}</span></Info>}
+              {machine.hw_cpu && <Info libelle="Processeur">{machine.hw_cpu}</Info>}
+              {(machine.hw_ram_gb || machine.hw_disk_gb) ? (
+                <Info libelle="Mémoire, disque">
+                  {[machine.hw_ram_gb ? `${machine.hw_ram_gb} Go de RAM` : '', machine.hw_disk_gb ? `${machine.hw_disk_gb} Go ${machine.hw_disk_type || ''}`.trim() : ''].filter(Boolean).join(' · ')}
+                </Info>
+              ) : null}
+              <Info libelle="Utilisateur">
+                <span className="flex gap-2">
+                  <input placeholder="Nom" aria-label="Nom de l'utilisateur" defaultValue={machine.user_name ?? ''}
+                    onBlur={e => { if (e.target.value !== (machine.user_name ?? '')) onSaveUserName(e.target.value) }}
+                    className="osiris-input text-xs flex-1" />
+                  <input placeholder="E-mail" aria-label="E-mail de l'utilisateur" defaultValue={machine.user_email ?? ''}
+                    onBlur={e => { if (e.target.value !== (machine.user_email ?? '')) onSaveUserEmail(e.target.value) }}
+                    className="osiris-input text-xs flex-1" />
+                </span>
+              </Info>
+            </dl>
+          </section>
 
           {/* ── Mot de passe admin local : LAPS sous Windows, root sous Linux ── */}
           {isAdmin && (
             <div>
-              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">
+              <p className="text-xs font-semibold text-slate-400 mb-1.5">
                 {machine.os === 'windows'
                   ? 'Mot de passe admin local (LAPS)'
                   : machine.compte_mdp && machine.compte_mdp !== 'root'
@@ -384,7 +353,7 @@ export function MachineDetailPanel({
                   )}
                   {machine.laps_rotated_at && (
                     <p className="text-[10px] font-mono text-slate-600">
-                      Derniere rotation : {new Date(machine.laps_rotated_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                      Dernière rotation : {new Date(machine.laps_rotated_at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
                     </p>
                   )}
                 </div>
@@ -398,10 +367,60 @@ export function MachineDetailPanel({
             </div>
           )}
 
+          {/* ── Chiffrement du disque (admins uniquement) : BitLocker, ou LUKS + TPM
+               sur un poste Ubuntu (mêmes champs, même route). ── */}
+          {isAdmin && (machine.os === 'windows' || machine.os === 'ubuntu') && (
+            <div>
+              <p className="text-xs font-semibold text-slate-400 mb-1.5">
+                {machine.os === 'windows' ? 'BitLocker' : 'Chiffrement du disque (LUKS + TPM)'}
+              </p>
+              {machine.has_bitlocker ? (
+                bitlocker ? (
+                  <div className="space-y-1.5">
+                    {bitlocker.pin && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[9px] text-slate-600 w-24 shrink-0">PIN (6 chiffres)</span>
+                        <span className="font-mono text-[12px] text-amber-400 tracking-[0.2em]">{bitlocker.pin}</span>
+                        <button onClick={() => copy(bitlocker.pin!, 'PIN')} className="osiris-btn text-[10px] px-2 py-0.5">Copier</button>
+                      </div>
+                    )}
+                    {bitlocker.key && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[9px] text-slate-600 w-24 shrink-0">{machine.os === 'windows' ? 'Clé 48 chiffres' : 'Clé de récupération'}</span>
+                        <span className="font-mono text-[10px] text-slate-300 tracking-wider break-all">{bitlocker.key}</span>
+                        <button onClick={() => copy(bitlocker.key!, 'Clé')} className="osiris-btn text-[10px] px-2 py-0.5">Copier</button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <button onClick={onFetchBitlockerKey} className="osiris-btn text-[10px] px-2 py-1">Afficher les clés</button>
+                )
+              ) : (
+                <span className="text-[10px] font-mono text-slate-700">Aucune clé enregistrée</span>
+              )}
+            </div>
+          )}
+
+          {/* ── Compte de la personne de cette VM : recréé à chaque redéploiement ── */}
+          {isAdmin && machine.compte_vm && !compteRetire && (
+            <div>
+              <p className="text-xs font-semibold text-slate-400 mb-1.5">Compte de la VM</p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-mono text-white">{machine.compte_vm.nom}</span>
+                <span className="text-[10px] font-mono text-slate-500">{machine.compte_vm.sudo ? 'avec sudo' : 'sans sudo'} · recréé à chaque redéploiement</span>
+                <button onClick={() => retirerCompte(machine.compte_vm!.nom)}
+                  className="osiris-btn text-[10px] px-2 py-0.5"
+                  title="Le compte reste sur la VM : la fiche cesse seulement de le recréer. À faire quand il a été supprimé ou remplacé à la main.">
+                  Retirer de la fiche
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* ── Machine virtuelle (Proxmox) ── */}
           {vm && (
             <div>
-              <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">Machine virtuelle</p>
+              <p className="text-xs font-semibold text-slate-400 mb-1.5">Machine virtuelle</p>
               <div className="flex items-center gap-2 flex-wrap">
                 <button onClick={vm.onRefreshStatus} className="osiris-action-btn" title={vm.powerState ? `VM ${vm.powerState.status} · CPU ${vm.powerState.cpu}% · RAM ${vm.powerState.mem_mb} Mo` : 'Voir statut VM'}>
                   <span className={`inline-block w-2 h-2 rounded-full ${!vm.powerState ? 'bg-slate-600' : vm.powerState.status === 'running' ? 'bg-green-500' : 'bg-red-500'}`} />
@@ -424,7 +443,7 @@ export function MachineDetailPanel({
 
               {/* Snapshots */}
               <div className="mt-3 pt-3 border-t border-slate-800/40 space-y-2">
-                <p className="text-[9px] uppercase tracking-widest text-slate-600 flex items-center gap-1.5"><IcoCamera cls="w-3 h-3" /> Snapshots</p>
+                <p className="text-xs font-semibold text-slate-400 flex items-center gap-1.5"><IcoCamera cls="w-3 h-3" /> Snapshots</p>
                 {vm.snapshotsLoading ? (
                   <p className="text-[10px] font-mono text-slate-600">Chargement…</p>
                 ) : vm.snapshots.filter(s => s.name !== 'current').length === 0 ? (
@@ -452,30 +471,74 @@ export function MachineDetailPanel({
             </div>
           )}
 
-          {/* ── Utilisateur affecte ── */}
-          <div>
-            <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">Utilisateur affecte (optionnel)</p>
-            <div className="flex gap-2">
-              <input
-                placeholder="Nom"
-                defaultValue={machine.user_name ?? ''}
-                onBlur={e => { if (e.target.value !== (machine.user_name ?? '')) onSaveUserName(e.target.value) }}
-                className="osiris-input text-xs flex-1"
-              />
-              <input
-                placeholder="Email"
-                defaultValue={machine.user_email ?? ''}
-                onBlur={e => { if (e.target.value !== (machine.user_email ?? '')) onSaveUserEmail(e.target.value) }}
-                className="osiris-input text-xs flex-1"
-              />
-            </div>
-          </div>
-
           {/* ── Notes ── */}
-          <div>
-            <p className="text-[9px] uppercase tracking-widest text-slate-600 mb-1.5">Notes</p>
+          <section>
+            <h3 className="text-xs font-semibold text-slate-400 mb-1.5">Notes</h3>
             <NotesField initial={machine.notes ?? ''} onSave={onSaveNotes} />
-          </div>
+          </section>
+
+          {/* ── Journal et historique : en bas, repliables ; ouverts d'office
+               pendant un déploiement ou après un échec, où c'est eux qu'on lit. ── */}
+          <details className="osiris-details" open={machine.status === 'deploying' || machine.status === 'failed'}>
+            <summary className="flex items-center gap-2">
+              <span className="flex-1 text-left">{machine.status === 'deploying' ? 'Journal en direct' : 'Journal de déploiement'}</span>
+              {/* Toujours proposé : le .txt sert l'historique complet, toutes tentatives. */}
+              <button onClick={e => { e.preventDefault(); onDownloadLog() }}
+                className="osiris-btn-contour text-[11px] px-2 py-0.5 flex items-center gap-1"
+                title="Télécharger le journal complet (toutes les tentatives) au format .txt">
+                <IcoDownload cls="w-3 h-3" /> .txt
+              </button>
+            </summary>
+            <div className="mt-2">
+            {deployLog.length > 0 ? (
+                <pre ref={logRef} className="osiris-terminal text-[11px] font-mono leading-relaxed whitespace-pre-wrap">
+                  {deployLog.join('\n')}
+                  {machine.status === 'deploying' && <span className="osiris-terminal-cursor" />}
+                </pre>
+              ) : (
+                <p className="text-[10px] font-mono text-slate-700">Aucune ligne pour le déploiement en cours</p>
+              )}
+            </div>
+          </details>
+
+          <details className="osiris-details">
+            <summary>Historique des déploiements{history.length ? ` (${history.length})` : ''}</summary>
+            <div className="mt-2">
+            {history.length === 0 ? (
+                <p className="text-[10px] font-mono text-slate-700">Aucun événement enregistré</p>
+              ) : (
+                <div className="space-y-px">
+                  {history.map(ev => {
+                    const colors: Record<string, string> = {
+                      deployed: 'text-green-400', deploying: 'text-blue-400',
+                      pending: 'text-slate-400', failed: 'text-red-400',
+                    }
+                    const d = new Date(ev.timestamp)
+                    const fmt = d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+                    return (
+                      <div key={ev.id} className="flex items-center gap-3 text-[10px] font-mono py-0.5">
+                        <span className="text-slate-600 shrink-0">{fmt}</span>
+                        <span className={`font-bold w-20 shrink-0 ${colors[ev.status] ?? 'text-slate-400'}`}>{libelleStatut(ev.status)}</span>
+                        <span className="text-slate-500 shrink-0">{ev.os || '-'}</span>
+                        <span className="text-slate-600 truncate">{ev.profile_name || '-'}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </details>
+
+          {/* ── Maintenance : rare, en dernier ── */}
+          <details className="osiris-details">
+            <summary>Maintenance de la fiche</summary>
+            <div className="mt-3 space-y-4">
+              <ForcerStatut machine={machine} token={token} onForce={onStatutForce} />
+              {isAdmin && machine.hypervisor_id == null && (
+                <RemplacerMateriel machine={machine} token={token} onRemplace={onMaterielRemplace} />
+              )}
+            </div>
+          </details>
         </div>
       </div>
     </div>
