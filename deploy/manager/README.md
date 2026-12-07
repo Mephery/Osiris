@@ -130,6 +130,8 @@ sudo /opt/osiris/deploy/manager/installer-manager.sh revenir                  # 
    `/var/backups/osiris/<date>-<version>/` (les 5 dernières sont gardées) ;
 4. passe à la version, réinstalle les dépendances figées, reconstruit
    l'interface, redémarre ; la base se met à niveau au démarrage de l'API ;
+   recopie dans `/etc/caddy/Caddyfile` les chemins relayés à l'API (ceux de
+   `Caddyfile.example`) et remet à niveau les sauvegardes nocturnes ;
 5. contrôle : API saine, base joignable, version annoncée = version demandée,
    worker actif, script de démarrage des PC servi. **Si le contrôle échoue, le
    retour est automatique** : code et base d'avant.
@@ -142,19 +144,24 @@ par-dessus laisserait les tables ajoutées par la version plus récente, et la m
 
 Tout est consigné dans `/var/log/osiris-mises-a-jour.log`.
 
-**Serveur installé avant 2026.12.3** : son script ne connaît pas encore
-`mettre-a-jour`. La première fois, lancer celui de la version visée (c'est ainsi
-que la commande a été éprouvée sur le banc) :
+**Serveur en 2026.12.3 ou plus ancien** : la mise à jour tourne avec le script
+de la version *installée*. Celui de la 2026.12.3 ne recopie ni les chemins Caddy
+ni les sauvegardes nocturnes : la mise à jour réussirait, mais les écrans
+Réglages et État resteraient vides. Celui d'avant la 2026.12.3 ne connaît pas
+`mettre-a-jour`. Dans les deux cas, lancer **une fois** le script de la version
+visée :
 
 ```bash
 git -C /opt/osiris fetch --tags
-git -C /opt/osiris show 2026.12.3:deploy/manager/installer-manager.sh > /tmp/maj-osiris.sh
-sudo bash /tmp/maj-osiris.sh mettre-a-jour 2026.12.3
+git -C /opt/osiris show 2026.12.4:deploy/manager/installer-manager.sh > /tmp/maj-osiris.sh
+sudo bash /tmp/maj-osiris.sh mettre-a-jour 2026.12.4
 ```
 
-Non couvert pour l'instant : un changement du modèle `Caddyfile.example` ou de la
-configuration réseau entre deux versions n'est pas appliqué par la mise à jour
-(relancer `installer` avec les mêmes options l'applique).
+Les mises à jour suivantes se font avec la commande habituelle.
+
+Non couvert pour l'instant : un changement de la configuration réseau entre deux
+versions (DHCP, TFTP, partage) n'est pas appliqué par la mise à jour (relancer
+`installer` avec les mêmes options l'applique).
 
 ## D'où viennent iPXE et wimboot
 

@@ -9,6 +9,64 @@ l'interface, à côté de l'état de connexion, et dans `/health`.
 
 ---
 
+## 2026.12.4 — 7 décembre 2026
+
+### Réglages du serveur dans l'interface
+
+- **Administration → OSIRIS → Réglages** : l'adresse de Zabbix et son jeton,
+  le serveur GLPI et l'adresse HTTPS d'OSIRIS se saisissent à l'écran, sans
+  toucher au fichier `backend/.env`. Une valeur saisie ici remplace celle du
+  fichier ; « Revenir au fichier .env » annule la saisie.
+- Un bouton **Tester** contrôle chaque réglage avant de l'enregistrer : Zabbix
+  joignable, jeton accepté, groupe et modèles présents ; GLPI joignable ;
+  certificat HTTPS valide pour cette adresse.
+- Les secrets (le jeton Zabbix) ne sont jamais réaffichés : un champ vide veut
+  dire « garder l'actuel ».
+- Changer l'adresse HTTPS demande une confirmation : les gabarits Linux déjà
+  scellés gardent l'ancienne tant qu'ils ne sont pas rescellés.
+
+### État d'OSIRIS
+
+- **Administration → OSIRIS → État** : le serveur se contrôle lui-même
+  (services, déploiement, sauvegardes, disques, certificat, intégrations). Ce
+  qui demande une action vient en tête, avec la commande à lancer.
+- Un **voyant dans l'en-tête**, visible de tous, s'allume quand un point est à
+  vérifier ou en échec. Un clic mène à la page État (administrateurs).
+- **Exporter un diagnostic** : un fichier à envoyer au support, avec l'état, les
+  réglages (jamais les secrets) et le journal des machines en échec. Pour y
+  joindre les journaux système :
+  `sudo /opt/osiris/deploy/manager/installer-manager.sh diagnostic`.
+
+### Sauvegardes posées d'office
+
+- L'installation met en place la **sauvegarde de chaque nuit** et la
+  **répétition de restauration de chaque semaine**, et fait une première
+  sauvegarde. La mise à jour les remet à niveau.
+- La clé de chiffrement voyage avec chaque sauvegarde, sur le même disque. La
+  commande `… installer-manager.sh cle-a-l-abri` l'affiche une fois pour la
+  ranger ailleurs (gestionnaire de mots de passe). Tant que ce n'est pas fait,
+  `verifier` et la page État le signalent.
+
+### Corrections
+
+- L'écran **En ce moment** et l'aperçu du partitionnement d'une VM restaient
+  vides : leurs adresses n'étaient pas transmises à l'API. La mise à jour
+  recopie désormais ces adresses dans la configuration du serveur web.
+- Actualiser la page ne ramène plus à la liste des machines : l'onglet ouvert
+  est gardé dans l'adresse.
+
+### Après la mise à jour
+
+- **Depuis la 2026.12.3**, lancer une fois le script de la 2026.12.4 (voir
+  `deploy/manager/README.md`, section « Mettre à jour ») : celui de la
+  2026.12.3 ne recopie pas les nouvelles adresses, et les écrans Réglages et
+  État resteraient vides.
+- Mettre la clé de chiffrement à l'abri si ce n'est pas déjà fait
+  (`cle-a-l-abri`).
+- Ouvrir la page État : tout ce qui reste à faire y est listé.
+
+---
+
 ## 2026.12.3 — 4 décembre 2026
 
 ### Pour l'administrateur du serveur
