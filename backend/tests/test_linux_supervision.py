@@ -696,7 +696,7 @@ def test_version_du_serveur_ne_bloque_jamais(monkeypatch):
     import threading
     import zabbix
     lu = threading.Event()
-    monkeypatch.setattr(zabbix, "ZABBIX_API_URL", "http://zabbix.invalid/api_jsonrpc.php")
+    monkeypatch.setenv("ZABBIX_API_URL", "http://zabbix.invalid/api_jsonrpc.php")
     monkeypatch.setattr(zabbix, "_version_serveur", None)
     monkeypatch.setattr(zabbix, "_version_demandee_a", 0.0)
 

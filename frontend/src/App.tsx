@@ -28,6 +28,7 @@ import { CaptureTab } from './CaptureTab'
 import { DriversTab } from './DriversTab'
 import { InfrastructureTab } from './InfrastructureTab'
 import { SitesSection } from './SitesSection'
+import { ReglagesServeur } from './ReglagesServeur'
 import { SettingsModal } from './SettingsModal'
 import { ProfilesSection } from './ProfilesSection'
 import { OrganisationsSection } from './OrganisationsSection'
@@ -130,10 +131,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'machines' | 'admin' | 'journal' | 'dashboard' | 'infrastructure'>('machines')
 
   // Sous-onglets de la section Administration (une seule section affichée à la fois → page moins longue + chargement paresseux)
-  type AdminSubTab = 'orgs' | 'users' | 'apps' | 'profiles' | 'images' | 'capture' | 'drivers' | 'domains' | 'vpn'
+  type AdminSubTab = 'orgs' | 'users' | 'apps' | 'profiles' | 'images' | 'capture' | 'drivers' | 'domains' | 'vpn' | 'reglages'
   // Deux familles (tour UX A3) : ce qui prépare un déploiement, au quotidien,
   // et les clients et accès, réglés une fois. Elles avaient toutes le même
   // poids. Capture et Drivers, ponctuels, sont rangés à côté des images.
+  // « OSIRIS » : le serveur lui-même (réglages propres au client, puis son état).
   const ADMIN_GROUPES: { titre: string; onglets: { id: AdminSubTab; label: string }[] }[] = [
     { titre: 'Déploiement', onglets: [
       { id: 'profiles', label: 'Profils' },
@@ -147,6 +149,9 @@ export default function App() {
       { id: 'users',    label: 'Utilisateurs' },
       { id: 'domains',  label: 'Domaines AD' },
       { id: 'vpn',      label: 'Tunnels VPN' },
+    ] },
+    { titre: 'OSIRIS', onglets: [
+      { id: 'reglages', label: 'Réglages' },
     ] },
   ]
   const [adminSubTab, setAdminSubTab] = useState<AdminSubTab>('profiles')
@@ -1123,6 +1128,9 @@ export default function App() {
                 </div>
               ))}
             </div>
+
+            {/* Réglages du serveur (Zabbix, GLPI, adresse HTTPS) */}
+            {adminSubTab === 'reglages' && <ReglagesServeur token={auth.token} />}
 
             {/* Organisations */}
             {adminSubTab === 'orgs' && (

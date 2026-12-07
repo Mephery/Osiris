@@ -18,9 +18,9 @@ GROUPE = "OSIRIS-deployes"
 
 @pytest.fixture(autouse=True)
 def configure(monkeypatch):
-    monkeypatch.setattr(zabbix, "ZABBIX_API_URL", "http://zbx/api_jsonrpc.php")
-    monkeypatch.setattr(zabbix, "ZABBIX_API_TOKEN", "tok")
-    monkeypatch.setattr(zabbix, "ZABBIX_DEPLOYED_GROUP", GROUPE)
+    monkeypatch.setenv("ZABBIX_API_URL", "http://zbx/api_jsonrpc.php")
+    monkeypatch.setenv("ZABBIX_API_TOKEN", "tok")
+    monkeypatch.setenv("ZABBIX_DEPLOYED_GROUP", GROUPE)
 
 
 def _zabbix(monkeypatch, *, groupes=(GROUPE,), existe=True, actif=True,
@@ -84,7 +84,7 @@ def test_zabbix_injoignable_n_empeche_pas_d_ouvrir_la_fenetre(monkeypatch):
 
 
 def test_non_configure(monkeypatch):
-    monkeypatch.setattr(zabbix, "ZABBIX_API_URL", "")
+    monkeypatch.setenv("ZABBIX_API_URL", "")
     assert zabbix.etat_hote("vm-t01") == {"configure": False}
 
 

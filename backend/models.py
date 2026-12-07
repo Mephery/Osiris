@@ -665,3 +665,18 @@ class Site(SQLModel, table=True):
     # JSON : [{"nom": "install.wim", "taille": 123, "mtime": 1700000000}] — les
     # images Windows présentes sur le cache, comparées à celles d'OSIRIS.
     images: str = Field(default="[]")
+
+
+class Reglage(SQLModel, table=True):
+    """Un réglage du serveur saisi dans l'interface (Zabbix, GLPI, adresse HTTPS).
+
+    Absent = c'est la ligne du `.env` qui s'applique : la table ne contient que ce
+    qu'un opérateur a VOULU fixer, et l'écran dit d'où vient chaque valeur. La clé
+    est le nom de la variable du `.env` qu'elle remplace (cf. reglages.py). Un
+    secret (jeton Zabbix) est chiffré par FERNET_KEY, comme ceux des hyperviseurs.
+    """
+    __tablename__ = "reglage"
+    cle: str = Field(primary_key=True)
+    valeur: str = Field(default="")
+    modifie_le: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    modifie_par: str = Field(default="")

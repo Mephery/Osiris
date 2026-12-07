@@ -49,6 +49,9 @@ def clean_db(_create_tables):
         for table in reversed(SQLModel.metadata.sorted_tables):
             conn.execute(table.delete())
         conn.commit()
+    # Les réglages sont gardés quelques secondes en mémoire (cf. reglages.py).
+    import reglages
+    reglages.vider_cache()
 
 
 # ── Client HTTP ────────────────────────────────────────────────────────────────

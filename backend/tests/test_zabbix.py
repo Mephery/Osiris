@@ -15,13 +15,13 @@ import zabbix
 
 @pytest.fixture(autouse=True)
 def configured(monkeypatch):
-    monkeypatch.setattr(zabbix, "ZABBIX_API_URL", "http://zbx/api_jsonrpc.php")
-    monkeypatch.setattr(zabbix, "ZABBIX_API_TOKEN", "tok")
-    monkeypatch.setattr(zabbix, "ZABBIX_DEPLOYED_GROUP", "OSIRIS-deployes")
-    monkeypatch.setattr(zabbix, "ZABBIX_TEMPLATE_LINUX", "Linux by Zabbix agent active")
-    monkeypatch.setattr(zabbix, "ZABBIX_TEMPLATE_WINDOWS", "Windows by Zabbix agent active")
-    monkeypatch.setattr(zabbix, "ZABBIX_SUBGROUP_BY_ORG", False)   # défaut : groupe plat
-    monkeypatch.setattr(zabbix, "ZABBIX_PROXY_MAP", {})
+    monkeypatch.setenv("ZABBIX_API_URL", "http://zbx/api_jsonrpc.php")
+    monkeypatch.setenv("ZABBIX_API_TOKEN", "tok")
+    monkeypatch.setenv("ZABBIX_DEPLOYED_GROUP", "OSIRIS-deployes")
+    monkeypatch.setenv("ZABBIX_TEMPLATE_LINUX", "Linux by Zabbix agent active")
+    monkeypatch.setenv("ZABBIX_TEMPLATE_WINDOWS", "Windows by Zabbix agent active")
+    monkeypatch.setenv("ZABBIX_SUBGROUP_BY_ORG", "")   # défaut : groupe plat
+    monkeypatch.setenv("ZABBIX_PROXY_MAP", "")
 
 
 def _mock(monkeypatch, *, host_exists=False, template=True, proxy=True, version="6.0.0"):
@@ -62,7 +62,7 @@ def _methods(calls):
 # ── Garde-fous ─────────────────────────────────────────────────────────────────
 
 def test_non_configure_ne_fait_rien(monkeypatch):
-    monkeypatch.setattr(zabbix, "ZABBIX_API_URL", "")
+    monkeypatch.setenv("ZABBIX_API_URL", "")
     # pas de _call mocké : s'il était appelé, ce serait une vraie requête → échec net
     assert zabbix.register_deployed_host(
         hostname="PC1", os_type="windows", collector="") == "skip:non-configure"
@@ -140,7 +140,7 @@ def test_proxy_champ_7_0(monkeypatch):
 def test_proxy_resolu_par_mapping_ip_nom(monkeypatch):
     """Le mapping IP→nom fait le pont quand `zabbix_server` est une IP que l'API
     ne rattache à aucun proxy (proxy actif : pas d'adresse exposée)."""
-    monkeypatch.setattr(zabbix, "ZABBIX_PROXY_MAP", {"203.0.113.99": "zbx-proxy01"})
+    monkeypatch.setenv("ZABBIX_PROXY_MAP", "203.0.113.99=zbx-proxy01")
     calls = _mock(monkeypatch, version="8.0.0")
     # le mock ne connaît le proxy que par son NOM (pas cette IP)
     zabbix.register_deployed_host(hostname="PC1", os_type="linux", collector="203.0.113.99")
@@ -193,7 +193,7 @@ def test_groupe_plat_par_defaut(monkeypatch):
 
 
 def test_sous_groupe_par_organisation_si_active(monkeypatch):
-    monkeypatch.setattr(zabbix, "ZABBIX_SUBGROUP_BY_ORG", True)
+    monkeypatch.setenv("ZABBIX_SUBGROUP_BY_ORG", "1")
     calls = _mock(monkeypatch)
     zabbix.register_deployed_host(
         hostname="PC1", os_type="linux", collector="zbx-proxy01", org_name="Acme")

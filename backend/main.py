@@ -35,7 +35,7 @@ from contextlib import asynccontextmanager
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
-from pydantic import PrivateAttr
+from pydantic import BaseModel, ConfigDict, PrivateAttr
 from sqlmodel import SQLModel, Session, select, func
 
 from arq import create_pool
@@ -53,6 +53,7 @@ import sites
 import vpn
 import vsphere
 import zabbix
+import reglages
 from auth import (
     hash_password, verify_password, create_token, valider_force_mot_de_passe,
     get_current_user, get_current_user_optional, require_admin
@@ -159,9 +160,13 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # ── Config ─────────────────────────────────────────────────────────────────────
 
 OSIRIS_BASE_URL = os.environ.get("OSIRIS_BASE_URL", "http://10.0.0.1:8000")
-# Adresse HTTPS d'OSIRIS pour les machines, par son NOM (le certificat ne vaut que
-# pour lui), ex. https://osiris.example.com. Vide = les machines restent en HTTP.
-OSIRIS_URL_HTTPS = os.environ.get("OSIRIS_URL_HTTPS", "").strip().rstrip("/")
+
+
+def _url_https() -> str:
+    """Adresse HTTPS d'OSIRIS pour les machines, par son NOM (le certificat ne vaut
+    que pour lui), ex. https://osiris.example.com. Vide = les machines restent en
+    HTTP. Réglage de l'interface, sinon .env (cf. reglages.py)."""
+    return reglages.valeur("OSIRIS_URL_HTTPS").rstrip("/")
 
 
 def _osiris_ip() -> str:
@@ -2585,6 +2590,71 @@ def health():
             "deploiements_muets": deploiements_muets()}
 
 
+# ── Réglages du serveur (Administration > OSIRIS > Réglages) ───────────────────
+# Zabbix, GLPI et l'adresse HTTPS : propres à chaque client, ils se règlent dans
+# l'interface au lieu du .env (cf. reglages.py). Administrateurs seulement.
+
+class ReglagesSaisie(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # Valeurs à enregistrer. Un secret absent (ou vide pour « Tester ») garde la
+    # valeur actuelle : il n'est jamais réaffiché, donc jamais renvoyé tel quel.
+    valeurs: dict[str, str] = {}
+    # Clés rendues au .env : la saisie de l'interface est effacée.
+    retirer: list[str] = []
+
+
+def _groupe_reglages(groupe: str) -> str:
+    if groupe not in reglages.GROUPES:
+        raise HTTPException(404, f"Groupe de réglages inconnu : {groupe}")
+    return groupe
+
+
+@app.get("/reglages")
+def lire_reglages(current_user: User = Depends(require_admin)):
+    return [reglages.decrire(g) for g in reglages.GROUPES]
+
+
+@app.put("/reglages/{groupe}")
+def enregistrer_reglages(groupe: str, body: ReglagesSaisie,
+                         current_user: User = Depends(require_admin)):
+    groupe = _groupe_reglages(groupe)
+    try:
+        propres = reglages.valider(groupe, body.valeurs)
+        with Session(engine) as session:
+            touchees = reglages.enregistrer(session, groupe, propres, body.retirer,
+                                            current_user.email)
+            if touchees:
+                # Les clés seulement : le jeton Zabbix n'a rien à faire dans l'audit.
+                _log(session, current_user, "reglages", details={"groupe": groupe, "cles": touchees})
+            session.commit()
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    reglages.vider_cache()
+    if groupe == "zabbix" and "ZABBIX_API_URL" in touchees:
+        zabbix.oublier_version()
+    return reglages.decrire(groupe)
+
+
+@app.post("/reglages/{groupe}/tester")
+async def tester_reglages(groupe: str, body: ReglagesSaisie,
+                          current_user: User = Depends(require_admin)):
+    """Essaie la saisie EN COURS, avant de l'enregistrer (rien n'est écrit, ni
+    ici ni dans Zabbix)."""
+    groupe = _groupe_reglages(groupe)
+    try:
+        valeurs = reglages.valeurs_a_tester(groupe, body.valeurs)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if groupe == "zabbix":
+        verifs = await run_in_threadpool(zabbix.tester, valeurs)
+    elif groupe == "glpi":
+        verifs = await run_in_threadpool(reglages.tester_glpi, valeurs)
+    else:
+        verifs = await run_in_threadpool(reglages.tester_https, valeurs, _osiris_ip())
+    return {"verifications": verifs,
+            "reussi": all(v["etat"] != "echec" for v in verifs)}
+
+
 # ── Boot iPXE ──────────────────────────────────────────────────────────────────
 
 _winpe_log = logging.getLogger("osiris.winpe")
@@ -3279,17 +3349,18 @@ TV_PAQUET_LINUX = "teamviewer-host"
 # ── Inventaire GLPI ────────────────────────────────────────────────────────────
 # L'agent GLPI est posé d'office sur chaque POSTE (Windows et Ubuntu), pour
 # l'inventaire matériel exigé par la 27001 ; l'étiquette de l'organisation le
-# range dans la bonne entité GLPI. Adresse du serveur : une seule, dans .env
-# (GLPI_SERVER_URL) ; vide = aucun agent posé.
+# range dans la bonne entité GLPI. Adresse du serveur : une seule, réglée dans
+# l'interface (sinon GLPI_SERVER_URL du .env) ; vide = aucun agent posé.
 GLPI_AGENT_VERSION = "1.21"
 GLPI_PAQUET_LINUX = "glpi-agent"
 _GLPI_ETIQUETTE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 
 
 def _glpi_serveur() -> str:
-    url = os.environ.get("GLPI_SERVER_URL", "").strip()
+    url = reglages.valeur("GLPI_SERVER_URL")
     # Gravée dans des scripts root et un appel msiexec : rien qui puisse en sortir.
-    return url if re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~/\-]*)?", url) else ""
+    # L'interface refuse déjà le reste ; le .env, lui, n'est vérifié qu'ici.
+    return url if reglages.URL_GLPI.fullmatch(url) else ""
 
 
 def normaliser_etiquette_glpi(valeur: str) -> str:
@@ -3538,8 +3609,8 @@ def get_linux_bootstrap():
     # L'agent gravé parle à OSIRIS en HTTPS dès qu'une adresse HTTPS est configurée,
     # nom épinglé sur l'IP. L'installation, elle, se lance depuis l'adresse de base.
     content = jinja_env.get_template("bootstrap-linux.sh.j2").render(
-        osiris_url=OSIRIS_URL_HTTPS or OSIRIS_BASE_URL,
-        osiris_ip=_osiris_ip() if OSIRIS_URL_HTTPS else "",
+        osiris_url=_url_https() or OSIRIS_BASE_URL,
+        osiris_ip=_osiris_ip() if _url_https() else "",
         url_installation=OSIRIS_BASE_URL,
         empreinte=_empreinte_agent("linux"),
         vg=VG_NOM,

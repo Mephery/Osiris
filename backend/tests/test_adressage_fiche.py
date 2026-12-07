@@ -129,7 +129,7 @@ def test_zabbix_ne_touche_que_les_hotes_d_osiris(monkeypatch):
 def test_zabbix_met_a_jour_l_interface_agent(monkeypatch):
     monkeypatch.setattr(zabbix, "zabbix_configure", lambda: True)
     monkeypatch.setattr(zabbix, "_hote_detaille",
-                        lambda n: {"hostid": "7", "actif": True, "groupes": [zabbix.ZABBIX_DEPLOYED_GROUP]})
+                        lambda n: {"hostid": "7", "actif": True, "groupes": [zabbix._groupe()]})
     appels = []
 
     def call(methode, params):

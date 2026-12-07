@@ -23,19 +23,38 @@ import time
 import urllib.request
 from typing import Optional
 
+import reglages
+
 _log = logging.getLogger("osiris.zabbix")
 
-# URL COMPLÈTE du point d'entrée JSON-RPC, ex. https://<zabbix>/api_jsonrpc.php
-ZABBIX_API_URL   = os.environ.get("ZABBIX_API_URL", "")
-ZABBIX_API_TOKEN = os.environ.get("ZABBIX_API_TOKEN", "")
-# Groupe d'hôtes où atterrissent les machines déployées. Un sous-groupe par
-# organisation est créé dessous (« <groupe>/<org> ») quand l'orga est connue.
-ZABBIX_DEPLOYED_GROUP   = os.environ.get("ZABBIX_DEPLOYED_GROUP", "")
-# Sous-groupe « <groupe>/<org> » par organisation ? Défaut NON (groupe plat) :
-# créer un sous-groupe exige `hostgroup.create`, que le jeton étroit `s_osiris`
-# n'a pas — et le groupe plat, lui, préexiste et suffit. À activer seulement si
-# le jeton a le droit de créer des groupes.
-ZABBIX_SUBGROUP_BY_ORG  = os.environ.get("ZABBIX_SUBGROUP_BY_ORG", "").strip().lower() in ("1", "true", "yes", "oui")
+# Réglages lus À CHAQUE appel (cf. reglages.py) : saisis dans l'interface, sinon
+# dans le .env. Lus une fois à l'import, ils exigeaient un redémarrage de l'API.
+#
+# - ZABBIX_API_URL : URL COMPLÈTE du point d'entrée JSON-RPC (…/api_jsonrpc.php)
+# - ZABBIX_DEPLOYED_GROUP : groupe d'hôtes des machines déployées
+# - ZABBIX_SUBGROUP_BY_ORG : sous-groupe « <groupe>/<org> » ? Défaut NON (groupe
+#   plat) : créer un sous-groupe exige `hostgroup.create`, que le jeton étroit
+#   `s_osiris` n'a pas — et le groupe plat, lui, préexiste et suffit.
+# - ZABBIX_PROXY_MAP : « ip=nom,ip2=nom2 », cf. _parse_proxy_map
+
+def _url() -> str:
+    return reglages.valeur("ZABBIX_API_URL")
+
+
+def _jeton() -> str:
+    return reglages.valeur("ZABBIX_API_TOKEN")
+
+
+def _groupe() -> str:
+    return reglages.valeur("ZABBIX_DEPLOYED_GROUP")
+
+
+def _sous_groupe_par_org() -> bool:
+    return reglages.valeur("ZABBIX_SUBGROUP_BY_ORG").strip().lower() in ("1", "true", "yes", "oui")
+
+
+def _modele(os_type: str) -> str:
+    return reglages.valeur("ZABBIX_TEMPLATE_WINDOWS" if os_type == "windows" else "ZABBIX_TEMPLATE_LINUX")
 
 
 def _parse_proxy_map(raw: str) -> dict:
@@ -52,9 +71,9 @@ def _parse_proxy_map(raw: str) -> dict:
     return out
 
 
-ZABBIX_PROXY_MAP        = _parse_proxy_map(os.environ.get("ZABBIX_PROXY_MAP", ""))
-ZABBIX_TEMPLATE_LINUX   = os.environ.get("ZABBIX_TEMPLATE_LINUX", "Linux by Zabbix agent active")
-ZABBIX_TEMPLATE_WINDOWS = os.environ.get("ZABBIX_TEMPLATE_WINDOWS", "Windows by Zabbix agent active")
+def _proxys() -> dict:
+    return _parse_proxy_map(reglages.valeur("ZABBIX_PROXY_MAP"))
+
 
 _HTTP_TIMEOUT = 15
 
@@ -62,18 +81,20 @@ _HTTP_TIMEOUT = 15
 def zabbix_configure() -> bool:
     """Vrai seulement si tout le nécessaire est renseigné : sinon on saute
     l'enregistrement en silence (fonctionnalité inactive tant que non configurée)."""
-    return bool(ZABBIX_API_URL and ZABBIX_API_TOKEN and ZABBIX_DEPLOYED_GROUP)
+    return bool(_url() and _jeton() and _groupe())
 
 
-def _call(method: str, params, auth: bool = True):
-    """Un appel JSON-RPC à l'API Zabbix, authentifié par le jeton `s_osiris`."""
+def _call(method: str, params, auth: bool = True, *,
+          url: Optional[str] = None, jeton: Optional[str] = None):
+    """Un appel JSON-RPC à l'API Zabbix, authentifié par le jeton `s_osiris`.
+    `url`/`jeton` : ceux d'une saisie pas encore enregistrée (bouton « Tester »)."""
     payload = json.dumps({"jsonrpc": "2.0", "method": method,
                           "params": params, "id": 1}).encode()
     headers = {"Content-Type": "application/json-rpc"}
     if auth:
         # Zabbix ≥ 5.4 : jeton d'API porté par l'en-tête, pas par un champ `auth`.
-        headers["Authorization"] = f"Bearer {ZABBIX_API_TOKEN}"
-    req = urllib.request.Request(ZABBIX_API_URL, data=payload, headers=headers)
+        headers["Authorization"] = f"Bearer {jeton if jeton is not None else _jeton()}"
+    req = urllib.request.Request(url or _url(), data=payload, headers=headers)
     with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT) as r:
         body = json.loads(r.read())
     if "error" in body:
@@ -120,7 +141,7 @@ def version_majeure_serveur() -> Optional[int]:
     None — le firstboot affiche alors la version de l'agent sans la juger.
     """
     global _version_demandee_a
-    if not ZABBIX_API_URL:
+    if not _url():
         return None
     with _version_verrou:
         perimee = (_version_demandee_a == 0.0
@@ -131,6 +152,14 @@ def version_majeure_serveur() -> Optional[int]:
         threading.Thread(target=_lire_version_serveur, daemon=True,
                          name="zabbix-version").start()
     return _version_serveur
+
+
+def oublier_version() -> None:
+    """L'adresse de Zabbix a changé : la version en cache est celle de l'ancien
+    serveur. La prochaine demande relira celle du nouveau."""
+    global _version_serveur, _version_demandee_a
+    with _version_verrou:
+        _version_serveur, _version_demandee_a = None, 0.0
 
 
 def _proxy_fields(collector: str) -> dict:
@@ -146,7 +175,7 @@ def _proxy_fields(collector: str) -> dict:
     # c'est déjà un nom) ET son nom traduit par le mapping IP→nom. Le schéma du
     # proxy a changé en 7.0/8.0 : `host` + interface (proxy passif) est devenu
     # `name` + `address`, et `proxy_hostid` est devenu `proxyid` (+ `monitored_by`).
-    accept = {collector, ZABBIX_PROXY_MAP.get(collector, collector)}
+    accept = {collector, _proxys().get(collector, collector)}
     major = _api_major()
     if major >= 7:
         proxies = _call("proxy.get", {"output": ["proxyid", "name", "address"]})
@@ -200,10 +229,10 @@ def register_deployed_host(*, hostname: str, os_type: str, collector: str,
     if not zabbix_configure():
         return "skip:non-configure"
     try:
-        group_name = (f"{ZABBIX_DEPLOYED_GROUP}/{org_name}"
-                      if ZABBIX_SUBGROUP_BY_ORG and org_name else ZABBIX_DEPLOYED_GROUP)
+        group_name = (f"{_groupe()}/{org_name}"
+                      if _sous_groupe_par_org() and org_name else _groupe())
         groupid = _get_or_create_group(group_name)
-        tmpl_name = ZABBIX_TEMPLATE_WINDOWS if os_type == "windows" else ZABBIX_TEMPLATE_LINUX
+        tmpl_name = _modele(os_type)
         templateid = _template_id(tmpl_name)
 
         common = {
@@ -219,9 +248,9 @@ def register_deployed_host(*, hostname: str, os_type: str, collector: str,
             # créer l'hôte « supervisé par le serveur » le rendrait MUET (l'agent
             # actif parle à son proxy, qui ne connaîtrait pas cet hôte). On préfère
             # ne rien créer et laisser une trace — il suffit d'ajouter la
-            # correspondance dans ZABBIX_PROXY_MAP pour le site concerné.
+            # correspondance dans « Proxys par site » (Réglages) pour le site concerné.
             _log.warning("Zabbix : proxy introuvable pour %r → hôte %s NON créé "
-                         "(ajouter %r à ZABBIX_PROXY_MAP)", collector, hostname, collector)
+                         "(ajouter %r aux proxys par site, Administration > OSIRIS > Réglages)", collector, hostname, collector)
             return "skip:proxy-inconnu"
         common.update(proxy)
 
@@ -266,7 +295,7 @@ ACTIONS_RETRAIT = ("rien", "desactiver", "supprimer")
 
 
 def _dans_groupe_osiris(noms: list) -> bool:
-    g = ZABBIX_DEPLOYED_GROUP
+    g = _groupe()
     return any(n == g or n.startswith(g + "/") for n in noms)
 
 
@@ -347,7 +376,7 @@ def retirer_hote(hostname: str, action: str) -> str:
         return "absent"
     if not _dans_groupe_osiris(h["groupes"]):
         _log.warning("Zabbix : %r hors du groupe %r (%s) — laissé intact",
-                     hostname, ZABBIX_DEPLOYED_GROUP, ", ".join(h["groupes"]))
+                     hostname, _groupe(), ", ".join(h["groupes"]))
         return "non-gere"
     try:
         if action == "desactiver":
@@ -361,3 +390,81 @@ def retirer_hote(hostname: str, action: str) -> str:
                 f"le rôle Zabbix du jeton OSIRIS n'autorise pas "
                 f"{'host.delete' if action == 'supprimer' else 'host.update'}") from exc
         raise
+
+
+# ── Bouton « Tester » des réglages ────────────────────────────────────────────
+
+def _verif(libelle: str, etat: str, detail: str = "") -> dict:
+    return {"libelle": libelle, "etat": etat, "detail": detail}   # ok | attention | echec
+
+
+def tester(valeurs: dict) -> list:
+    """Essaie une configuration (saisie en cours ou valeurs actuelles) contre le
+    vrai Zabbix, EN LECTURE SEULE : aucun groupe, aucun hôte créé. Chaque ligne dit
+    ce qui a été vérifié ; on s'arrête au premier échec bloquant (Zabbix
+    injoignable, jeton refusé) puisque la suite n'aurait rien à dire."""
+    url = valeurs.get("ZABBIX_API_URL", "")
+    jeton = valeurs.get("ZABBIX_API_TOKEN", "")
+    groupe = valeurs.get("ZABBIX_DEPLOYED_GROUP", "")
+    manque = [lib for lib, v in (("l'adresse", url), ("le jeton", jeton), ("le groupe", groupe)) if not v]
+    if manque:
+        return [_verif("Réglages complets", "echec",
+                       f"Il manque {', '.join(manque)} : sans eux, OSIRIS ne crée aucun hôte.")]
+    res = []
+
+    def appel(methode, params, auth=True):
+        return _call(methode, params, auth, url=url, jeton=jeton)
+
+    try:
+        version = str(appel("apiinfo.version", [], auth=False))
+    except Exception as e:      # noqa: BLE001
+        return [_verif("Zabbix joignable", "echec", f"{url} ne répond pas comme une API Zabbix : {e}")]
+    res.append(_verif("Zabbix joignable", "ok", f"Zabbix {version} répond."))
+    major = int(version.split(".")[0]) if version.split(".")[0].isdigit() else 6
+
+    try:
+        groupes = appel("hostgroup.get", {"output": ["groupid"], "filter": {"name": [groupe]}})
+    except Exception as e:      # noqa: BLE001
+        res.append(_verif("Jeton accepté", "echec", f"Zabbix refuse le jeton : {e}"))
+        return res
+    res.append(_verif("Jeton accepté", "ok"))
+
+    if groupes:
+        res.append(_verif(f"Groupe « {groupe} »", "ok", "Le groupe existe."))
+    else:
+        res.append(_verif(f"Groupe « {groupe} »", "attention",
+                          "Introuvable (ou invisible pour ce jeton). OSIRIS essaiera de le créer au "
+                          "premier déploiement : le créer d'avance dans Zabbix et donner au jeton "
+                          "le droit d'y écrire."))
+
+    for cle, os_lib in (("ZABBIX_TEMPLATE_LINUX", "Linux"), ("ZABBIX_TEMPLATE_WINDOWS", "Windows")):
+        nom = valeurs.get(cle, "")
+        if not nom:
+            continue
+        try:
+            trouve = any(appel("template.get", {"output": ["templateid"], "filter": {k: [nom]}})
+                         for k in ("host", "name"))
+        except Exception as e:      # noqa: BLE001
+            res.append(_verif(f"Modèle {os_lib}", "attention", f"Lecture impossible : {e}"))
+            continue
+        res.append(_verif(f"Modèle {os_lib} « {nom} »", "ok" if trouve else "attention",
+                          "" if trouve else "Introuvable : les machines seront créées sans modèle."))
+
+    correspondances = _parse_proxy_map(valeurs.get("ZABBIX_PROXY_MAP", ""))
+    if not correspondances:
+        res.append(_verif("Proxys par site", "attention",
+                          "Aucune correspondance : un hôte n'est créé que si son collecteur est "
+                          "lui-même le nom ou l'adresse d'un proxy Zabbix."))
+    else:
+        try:
+            champ = "name" if major >= 7 else "host"
+            noms = {p.get(champ) for p in appel("proxy.get", {"output": ["proxyid", champ]})}
+        except Exception as e:      # noqa: BLE001
+            res.append(_verif("Proxys par site", "attention", f"Lecture impossible : {e}"))
+        else:
+            for collecteur, nom in correspondances.items():
+                ok = nom in noms
+                res.append(_verif(f"Proxy « {nom} » ({collecteur})", "ok" if ok else "echec",
+                                  "" if ok else "Aucun proxy de ce nom dans Zabbix : les machines de "
+                                                "ce site ne seraient pas supervisées."))
+    return res
