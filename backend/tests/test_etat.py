@@ -231,3 +231,21 @@ def test_expurger(ligne, attendu):
 
 def test_expurger_ne_masque_pas_le_dossier_courant_de_sudo():
     assert main._expurger("root : PWD=/opt/osiris ; USER=postgres") == "root : PWD=/opt/osiris ; USER=postgres"
+
+
+def test_systemd_muet_ne_fait_pas_de_fausse_panne(monkeypatch, chemins):
+    """Livraison du 07/12 : `systemctl` introuvable dans le PATH du service, et
+    cinq services tournant annoncés « arrêtés ». Muet = inconnu, pas arrêté."""
+    monkeypatch.setattr(etat, "_systemctl", lambda *a: "")
+    pts = etat.services(base_ok=True) + etat.sauvegarde(MAINTENANT)
+    assert not [p for p in pts if p["etat"] == "echec"]
+    assert {p["detail"] for p in pts if p["libelle"] != "Connexion à la base"
+            and p["libelle"] != "Clé de chiffrement à l'abri"} == {"État illisible depuis l'interface."}
+
+
+def test_systemctl_appele_par_son_chemin_complet(monkeypatch):
+    vu = []
+    monkeypatch.setattr(etat.subprocess, "run", lambda cmd, **k: vu.append(cmd) or type("R", (), {"stdout": ""})())
+    monkeypatch.setenv("PATH", "/opt/osiris/backend/venv/bin")
+    etat._systemctl("show", "caddy.service")
+    assert vu[0][0].startswith("/") and vu[0][0].endswith("systemctl")

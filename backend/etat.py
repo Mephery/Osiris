@@ -46,17 +46,30 @@ def point(rubrique: str, libelle: str, etat: str, detail: str = "", conseil: str
 
 # ── systemd, sans privilège ───────────────────────────────────────────────────
 
+# Chemin complet : le service de l'API a un PATH réduit à son venv, où
+# `systemctl` n'existe pas (constaté à la livraison du 07/12 : cinq services
+# annoncés « arrêtés » alors qu'ils tournaient).
+SYSTEMCTL = shutil.which("systemctl") or "/usr/bin/systemctl"
+
+
 def _systemctl(*args: str) -> str:
     try:
-        r = subprocess.run(["systemctl", *args], capture_output=True, text=True, timeout=5)
+        r = subprocess.run([SYSTEMCTL, *args], capture_output=True, text=True, timeout=5)
         return r.stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 
 
 def proprietes(unite: str, *noms: str) -> dict:
+    """Propriétés systemd de l'unité. `{}` si systemd n'a rien répondu : l'état
+    est alors INCONNU, ce qui n'est pas la même chose qu'arrêté."""
     sortie = _systemctl("show", "--timestamp=unix", *[f"-p{n}" for n in noms], unite)
     return dict(l.split("=", 1) for l in sortie.splitlines() if "=" in l)
+
+
+def _illisible(rubrique: str, libelle: str) -> dict:
+    return point(rubrique, libelle, "attention", "État illisible depuis l'interface.",
+                 "sudo /opt/osiris/deploy/manager/installer-manager.sh verifier")
 
 
 def _horodatage(v: str) -> Optional[float]:
@@ -88,7 +101,9 @@ def services(base_ok: bool) -> list:
     res = []
     for unite, libelle in SERVICES:
         p = proprietes(f"{unite}.service", "ActiveState", "LoadState")
-        if p.get("LoadState") == "not-found":
+        if not p:
+            res.append(_illisible("Services", libelle))
+        elif p.get("LoadState") == "not-found":
             res.append(point("Services", libelle, "echec", "Service absent de ce serveur.",
                              "Relancer l'installation."))
         elif p.get("ActiveState") == "active":
@@ -133,6 +148,8 @@ def deploiement(winpe: str, muets: int) -> list:
 
 def _resultat_unite(rubrique, libelle, unite, max_age_s, conseil, maintenant) -> dict:
     p = proprietes(f"{unite}.service", "Result", "ExecMainExitTimestamp", "LoadState")
+    if not p:
+        return _illisible(rubrique, libelle)
     t = _horodatage(p.get("ExecMainExitTimestamp", ""))
     if p.get("LoadState") == "not-found":
         return point(rubrique, libelle, "echec", "Non installée sur ce serveur.", "Relancer l'installation (étape Sauvegarde).")
@@ -148,9 +165,10 @@ def _resultat_unite(rubrique, libelle, unite, max_age_s, conseil, maintenant) ->
 def sauvegarde(maintenant: Optional[float] = None) -> list:
     maintenant = maintenant or time.time()
     res = []
-    programmees = all(proprietes(f"{t}.timer", "UnitFileState").get("UnitFileState") == "enabled"
-                      for t in ("osiris-backup", "osiris-repetition"))
-    if not programmees:
+    minuteries = [proprietes(f"{t}.timer", "UnitFileState") for t in ("osiris-backup", "osiris-repetition")]
+    if not all(minuteries):
+        res.append(_illisible("Sauvegarde", "Programmation"))
+    elif not all(m.get("UnitFileState") == "enabled" for m in minuteries):
         res.append(point("Sauvegarde", "Programmation", "echec",
                          "La sauvegarde quotidienne ou la répétition hebdomadaire n'est pas programmée.",
                          "Relancer l'installation (étape Sauvegarde)."))
