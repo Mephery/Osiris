@@ -9,7 +9,7 @@ export const ONGLETS = ['machines', 'dashboard', 'admin', 'infrastructure', 'jou
 export type Onglet = typeof ONGLETS[number]
 
 export const SOUS_ONGLETS_ADMIN = [
-  'profiles', 'apps', 'images', 'drivers', 'capture', 'orgs', 'users', 'domains', 'vpn', 'reglages',
+  'profiles', 'apps', 'images', 'drivers', 'capture', 'orgs', 'users', 'domains', 'vpn', 'etat', 'reglages',
 ] as const
 export type SousOngletAdmin = typeof SOUS_ONGLETS_ADMIN[number]
 

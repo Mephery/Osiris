@@ -10,6 +10,7 @@
 #   installer-manager.sh mettre-a-jour [version] [--forcer] [--oui]
 #   installer-manager.sh revenir [dossier de sauvegarde] [--oui]
 #   installer-manager.sh cle-a-l-abri
+#   installer-manager.sh diagnostic
 #
 #   --adresse-pc <ip>        OSIRIS_IP : l'adresse a laquelle les PC joignent OSIRIS
 #   --adresse-admin <ip|nom> adresse de l'interface pour les administrateurs (HTTPS)
@@ -490,6 +491,43 @@ EOF
 # La cle Fernet dechiffre tous les secrets en base (jonction au domaine, BitLocker,
 # LAPS, TOTP). Elle voyage avec chaque archive, sur le meme disque : la perdre avec
 # lui rend la base illisible. Une personne doit la ranger AILLEURS et le confirmer.
+# Le diagnostic a envoyer au support quand une panne n'est pas comprise. Il
+# complete celui de l'interface (Administration > OSIRIS > Etat) par ce que l'API
+# ne peut pas lire : les journaux systeme. Jamais le .env ni la base ; les secrets
+# qui trainent dans un journal sont masques (meme regles que l'API).
+masquer_secrets() {
+    sed -E -e 's/osiris_sk_[A-Za-z0-9_-]+/osiris_sk_[masque]/g' \
+           -e 's/(Bearer|Basic)[[:space:]]+[^[:space:]]+/\1 [masque]/g' \
+           -e 's/([Jj][Ee][Tt][Oo][Nn]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt])([[:space:]]*[=:][[:space:]]*)[^[:space:]]+/\1\2[masque]/g'
+}
+
+diagnostic() {
+    [ "$(id -u)" = 0 ] || refus "a lancer avec sudo"
+    local dossier archive u
+    dossier=$(mktemp -d)
+    archive="/root/osiris-diagnostic-$(hostname -s)-$(date +%Y%m%d-%H%M).tar.gz"
+    etape "Collecte"
+    { echo "version : $(version_installee)"; echo "commit  : $(git_depot rev-parse HEAD 2>/dev/null)"
+      echo "date    : $(date -Is)"; uname -a; } > "$dossier/version.txt"
+    verifier > "$dossier/verifier.txt" 2>&1 || true
+    curl -s --max-time 10 http://127.0.0.1:8000/health > "$dossier/health.json" || true
+    df -h > "$dossier/disques.txt"
+    systemctl list-timers 'osiris-*' --all --no-pager > "$dossier/minuteries.txt" 2>&1 || true
+    ip -br addr > "$dossier/reseau.txt" 2>&1 || true
+    for u in osiris-api osiris-worker caddy dnsmasq postgresql redis-server osiris-backup osiris-repetition smbd; do
+        systemctl cat "$u.service" >/dev/null 2>&1 || continue
+        journalctl -u "$u" --since "-3 days" -n 2000 --no-pager -o short-iso 2>&1 \
+            | masquer_secrets > "$dossier/journal-$u.txt"
+    done
+    tar -czf "$archive" -C "$dossier" .
+    chmod 600 "$archive"
+    rm -rf "$dossier"
+    etape "Termine"
+    vert "$archive ($(du -h "$archive" | cut -f1))"
+    echo "A envoyer a votre support. Il contient les noms et adresses des machines et du serveur,"
+    echo "jamais le fichier .env ni la base. Les mots de passe et jetons des journaux sont masques."
+}
+
 cle_a_l_abri() {
     [ "$(id -u)" = 0 ] || refus "a lancer avec sudo"
     [ -f "$DEPOT/backend/.env" ] || refus "OSIRIS non installe ($DEPOT/backend/.env absent)"
@@ -781,5 +819,6 @@ case "${1:-}" in
     mettre-a-jour) shift; mettre_a_jour "$@" ;;
     revenir)       shift; revenir "$@" ;;
     cle-a-l-abri)  cle_a_l_abri ;;
-    *) sed -n '5,27p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    diagnostic)    diagnostic ;;
+    *) sed -n '5,28p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

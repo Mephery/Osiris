@@ -29,6 +29,8 @@ import { DriversTab } from './DriversTab'
 import { InfrastructureTab } from './InfrastructureTab'
 import { SitesSection } from './SitesSection'
 import { ReglagesServeur } from './ReglagesServeur'
+import { EtatOsiris } from './EtatOsiris'
+import { gravite, phraseResume, type Resume } from './etatOsiris'
 import { ecrireAdresse, lireAdresse, type Onglet, type SousOngletAdmin } from './navigation'
 import { SettingsModal } from './SettingsModal'
 import { ProfilesSection } from './ProfilesSection'
@@ -100,6 +102,22 @@ export default function App() {
       .then((h: { version?: string } | null) => setVersionOsiris(h?.version && h.version !== 'inconnue' ? h.version : null))
       .catch(() => setVersionOsiris(null))
   }, [])
+  // Voyant de l'état d'OSIRIS dans l'en-tête, vu de tous : un technicien sait
+  // que la panne vient du serveur, pas de son PC (cf. EtatOsiris).
+  const [resumeEtat, setResumeEtat] = useState<Resume | null>(null)
+  const jetonAuth = auth?.token
+  const lireResumeEtat = useCallback(() => {
+    if (!jetonAuth) return
+    fetch(`${API_URL}/etat/resume`, { headers: authHeader(jetonAuth) })
+      .then(r => (r.ok ? r.json() : null))
+      .then((e: { resume?: Resume } | null) => setResumeEtat(e?.resume ?? null))
+      .catch(() => setResumeEtat(null))
+  }, [jetonAuth])
+  useEffect(() => {
+    lireResumeEtat()
+    const t = setInterval(lireResumeEtat, 5 * 60_000)
+    return () => clearInterval(t)
+  }, [lireResumeEtat])
   // Menu du clic droit sur une ligne de la liste.
   const [menuLigne, setMenuLigne] = useState<{ x: number; y: number; machine: Machine } | null>(null)
   const [submitError, setSubmitError]   = useState<string | null>(null)
@@ -153,6 +171,7 @@ export default function App() {
       { id: 'vpn',      label: 'Tunnels VPN' },
     ] },
     { titre: 'OSIRIS', onglets: [
+      { id: 'etat',     label: 'État' },
       { id: 'reglages', label: 'Réglages' },
     ] },
   ]
@@ -1082,6 +1101,20 @@ export default function App() {
               <span className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${error ? 'bg-red-500' : 'bg-emerald-500 animate-pulse osiris-live-dot'}`} />
               {error ? 'API hors ligne' : loading ? 'Connexion…' : 'Connecté'}
               {versionOsiris && <span className="text-slate-500" title="Version d'OSIRIS installée (voir NOTES-DE-VERSION.md)">· version {versionOsiris}</span>}
+              {resumeEtat && gravite(resumeEtat) !== 'ok' && (
+                auth.role === 'admin'
+                  ? <button type="button" onClick={() => { setActiveTab('admin'); setAdminSubTab('etat') }}
+                      className={`flex items-center gap-1.5 hover:underline cursor-pointer ${gravite(resumeEtat) === 'echec' ? 'text-red-300' : 'text-amber-300'}`}
+                      title="Ouvrir l'état d'OSIRIS">
+                      <span className={`w-1.5 h-1.5 rounded-[1px] ${gravite(resumeEtat) === 'echec' ? 'bg-red-500' : 'bg-amber-400'}`} />
+                      OSIRIS : {phraseResume(resumeEtat)}
+                    </button>
+                  : <span className={`flex items-center gap-1.5 ${gravite(resumeEtat) === 'echec' ? 'text-red-300' : 'text-amber-300'}`}
+                      title="Le serveur OSIRIS signale un problème : prévenir son administrateur.">
+                      <span className={`w-1.5 h-1.5 rounded-[1px] ${gravite(resumeEtat) === 'echec' ? 'bg-red-500' : 'bg-amber-400'}`} />
+                      OSIRIS : {phraseResume(resumeEtat)}
+                    </span>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -1141,6 +1174,9 @@ export default function App() {
                 </div>
               ))}
             </div>
+
+            {/* État du serveur (services, sauvegardes, disque…) */}
+            {adminSubTab === 'etat' && <EtatOsiris token={auth.token} onLu={lireResumeEtat} />}
 
             {/* Réglages du serveur (Zabbix, GLPI, adresse HTTPS) */}
             {adminSubTab === 'reglages' && <ReglagesServeur token={auth.token} />}

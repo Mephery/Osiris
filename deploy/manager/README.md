@@ -64,6 +64,23 @@ sudo /opt/osiris/deploy/manager/installer-manager.sh verifier
 contrôle les services, la base, WinPE, et ce que voient les PC (script de
 démarrage servi par Caddy, `ipxe.efi`, `wimboot`).
 
+Les mêmes contrôles se lisent sans SSH dans l'interface : **Administration >
+OSIRIS > État**. Un voyant dans l'en-tête signale à tous les utilisateurs qu'un
+point est à corriger, et le bouton « Exporter un diagnostic » produit un fichier
+à envoyer au support (état, réglages sans les secrets, journal des machines en
+échec).
+
+L'interface ne lit pas les journaux système. Pour les joindre :
+
+```bash
+sudo /opt/osiris/deploy/manager/installer-manager.sh diagnostic
+```
+
+crée `/root/osiris-diagnostic-<serveur>-<date>.tar.gz` (lisible par root seul) :
+résultat de `verifier`, `/health`, disques, minuteries, adresses, et trois jours
+de journaux des services d'OSIRIS. Jamais le `.env` ni la base ; les mots de
+passe et jetons qui traîneraient dans un journal sont masqués.
+
 ## Sauvegarde et clé de chiffrement
 
 L'installation pose d'office la sauvegarde de `deploy/backup` : une archive

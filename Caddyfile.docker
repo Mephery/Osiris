@@ -26,6 +26,7 @@
     handle /vpn-tunnels*   { reverse_proxy backend:8000 }
     handle /sites*         { reverse_proxy backend:8000 }
     handle /reglages*      { reverse_proxy backend:8000 }
+    handle /etat*          { reverse_proxy backend:8000 }
     handle /tableau/*      { reverse_proxy backend:8000 }
     handle /vm/*           { reverse_proxy backend:8000 }
     handle /apps*           { reverse_proxy backend:8000 }

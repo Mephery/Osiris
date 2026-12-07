@@ -54,6 +54,7 @@ import vpn
 import vsphere
 import zabbix
 import reglages
+import etat as etat_osiris
 from auth import (
     hash_password, verify_password, create_token, valider_force_mot_de_passe,
     get_current_user, get_current_user_optional, require_admin
@@ -2588,6 +2589,89 @@ def health():
             # qu'un deploiement a echoue sans le dire. C'est une alerte, pas une
             # indisponibilite.
             "deploiements_muets": deploiements_muets()}
+
+
+# ── État d'OSIRIS (Administration > OSIRIS > État) ─────────────────────────────
+# Le serveur se contrôle lui-même (cf. etat.py) : la page détaillée pour les
+# administrateurs, un résumé chiffré pour le voyant de l'en-tête, vu de tous.
+
+def _collecter_etat() -> list:
+    try:
+        with Session(engine) as s:
+            s.exec(select(User).limit(1))
+        base_ok = True
+    except Exception:
+        base_ok = False
+    return (etat_osiris.services(base_ok)
+            + etat_osiris.deploiement(etat_iso_winpe(), deploiements_muets() if base_ok else 0)
+            + etat_osiris.sauvegarde()
+            + etat_osiris.disques()
+            + etat_osiris.https(_url_https(), _osiris_ip(), reglages.tester_https)
+            + etat_osiris.integrations(zabbix.zabbix_configure(), _glpi_serveur()))
+
+
+@app.get("/etat")
+def lire_etat(actualiser: bool = False, current_user: User = Depends(require_admin)):
+    return etat_osiris.etat(_collecter_etat, version_osiris(), forcer=actualiser)
+
+
+@app.get("/etat/resume")
+def lire_etat_resume(current_user: User = Depends(get_current_user)):
+    """Le voyant de l'en-tête : des chiffres, aucun détail (un technicien n'a pas
+    à lire les chemins du serveur ni l'état des sauvegardes)."""
+    e = etat_osiris.etat(_collecter_etat, version_osiris())
+    return {"version": e["version"], "resume": e["resume"], "genere_le": e["genere_le"]}
+
+
+# Ce qui ne doit JAMAIS sortir dans un diagnostic, même s'il traîne dans une ligne
+# de journal de déploiement : la clé ou la valeur est remplacée, le nom gardé.
+_SECRETS_JOURNAL = (
+    (re.compile(r"osiris_sk_[A-Za-z0-9_\-]+"), "osiris_sk_[masqué]"),
+    (re.compile(r"(Bearer|Basic)\s+\S+"), r"\1 [masqué]"),
+    (re.compile(r"(?i)\b(jeton|token|password|passwd|mot.de.passe|secret)(\s*[=:]\s*)\S+"),
+     r"\1\2[masqué]"),
+)
+
+
+def _expurger(ligne: str) -> str:
+    for motif, remplacement in _SECRETS_JOURNAL:
+        ligne = motif.sub(remplacement, ligne)
+    return ligne
+
+
+@app.get("/etat/diagnostic")
+def exporter_diagnostic(current_user: User = Depends(require_admin)):
+    """Un fichier à envoyer au support : l'état, les réglages (jamais les
+    secrets), et les machines en échec avec la fin de leur journal. Les journaux
+    système n'y sont pas (fermés à l'API) : `installer-manager.sh diagnostic`."""
+    import platform
+    e = etat_osiris.etat(_collecter_etat, version_osiris(), forcer=True)
+    with Session(engine) as session:
+        machines = session.exec(
+            select(Machine).where((Machine.status == "failed") | (Machine.smoke_status == "warnings"))
+            .order_by(Machine.id.desc()).limit(10)).all()
+        en_echec = []
+        for m in machines:
+            lignes = session.exec(
+                select(DeployLogLine).where(DeployLogLine.mac == m.mac, DeployLogLine.run == m.deploy_log_run)
+                .order_by(DeployLogLine.id.desc()).limit(40)).all()
+            en_echec.append({"hostname": m.hostname, "os": m.os, "statut": m.status,
+                             "verifications": m.smoke_status,
+                             "journal": [_expurger(l.line) for l in reversed(lignes)]})
+        _log(session, current_user, "diagnostic_exporte")
+        session.commit()
+    corps = {
+        "osiris": {"version": e["version"], "genere_le": e["genere_le"],
+                   "python": platform.python_version(), "systeme": platform.platform()},
+        "etat": e,
+        "reglages": [reglages.decrire(g) for g in reglages.GROUPES],
+        "machines_en_echec": en_echec,
+        "a_completer": "Journaux système : sudo /opt/osiris/deploy/manager/installer-manager.sh diagnostic",
+    }
+    nom = f"osiris-diagnostic-{datetime.now().strftime('%Y%m%d-%H%M')}.json"
+    return Response(content=json.dumps(corps, ensure_ascii=False, indent=2),
+                    media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{nom}"'})
 
 
 # ── Réglages du serveur (Administration > OSIRIS > Réglages) ───────────────────
