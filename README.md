@@ -1402,28 +1402,10 @@ livraison. Dans le doute, mieux vaut donc l'étape 4.
 
 ## Caddyfile - routes requises
 
-Routes à configurer dans le bloc HTTPS de votre Caddyfile :
-
-```
-handle /auth/*          { reverse_proxy localhost:8000 }
-handle /machines*       { reverse_proxy localhost:8000 }
-handle /organizations*  { reverse_proxy localhost:8000 }
-handle /users*          { reverse_proxy localhost:8000 }
-handle /profiles*       { reverse_proxy localhost:8000 }
-handle /images*         { reverse_proxy localhost:8000 }
-handle /audit-logs*     { reverse_proxy localhost:8000 }
-handle /dashboard*      { reverse_proxy localhost:8000 }
-handle /domain-configs* { reverse_proxy localhost:8000 }
-handle /apps*           { reverse_proxy localhost:8000 }
-handle /capture*        { reverse_proxy localhost:8000 }
-handle /drivers*        { reverse_proxy localhost:8000 }
-handle /wims*           { reverse_proxy localhost:8000 }
-handle /webhooks*       { reverse_proxy localhost:8000 }
-handle /health*         { reverse_proxy localhost:8000 }
-handle /docs*           { reverse_proxy localhost:8000 }
-handle /openapi.json    { reverse_proxy localhost:8000 }
-handle /ws/*            { reverse_proxy localhost:8000 }
-```
+Routes à relayer vers l'API dans le bloc HTTPS de votre Caddyfile : reprendre telles
+quelles les lignes `@backend path …` de `Caddyfile.example` (l'installeur le fait seul).
+Une route oubliée ne produit aucune erreur : l'écran reçoit la page du frontend au lieu
+de l'API. Le test `backend/tests/test_caddy_routes.py` vérifie que la liste est complète.
 
 Le bloc HTTP (celui que les machines en déploiement appellent, sans TLS) doit en plus
 laisser passer `/bootstrap/*` et `/firstboot-linux/*`, à côté des routes PXE existantes —

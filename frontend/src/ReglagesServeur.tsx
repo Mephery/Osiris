@@ -20,16 +20,26 @@ const API_URL = import.meta.env.VITE_API_URL ?? ''
  *  qui est tapé AVANT de l'enregistrer : on peut corriger sans rien casser. */
 export function ReglagesServeur({ token }: { token: string }) {
   const [groupes, setGroupes] = useState<GroupeReglages[] | null>(null)
+  const [erreurLecture, setErreurLecture] = useState<string | null>(null)
 
   const charger = useCallback(() => {
     fetch(`${API_URL}/reglages`, { headers: authHeader(token) })
       .then(r => lireReponse<GroupeReglages[]>(r, 'Lecture des réglages refusée'))
-      .then(setGroupes)
-      .catch((e: Error) => toast.error(e.message))
+      .then(g => { setGroupes(g); setErreurLecture(null) })
+      .catch((e: Error) => setErreurLecture(e.message))
   }, [token])
 
   useEffect(() => { charger() }, [charger])
 
+  // Une lecture refusée ne doit pas laisser « Chargement… » pour toujours.
+  if (erreurLecture) {
+    return (
+      <div className="space-y-2 max-w-3xl">
+        <p role="alert" className="text-xs text-red-300">{erreurLecture}</p>
+        <button type="button" onClick={charger} className="osiris-btn-ghost text-xs px-3 py-1.5 border border-slate-700 rounded">Réessayer</button>
+      </div>
+    )
+  }
   if (groupes === null) return <p className="text-slate-600 text-xs">Chargement…</p>
 
   return (

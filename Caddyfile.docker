@@ -23,6 +23,11 @@
     handle /audit-logs*     { reverse_proxy backend:8000 }
     handle /dashboard*      { reverse_proxy backend:8000 }
     handle /domain-configs* { reverse_proxy backend:8000 }
+    handle /vpn-tunnels*   { reverse_proxy backend:8000 }
+    handle /sites*         { reverse_proxy backend:8000 }
+    handle /reglages*      { reverse_proxy backend:8000 }
+    handle /tableau/*      { reverse_proxy backend:8000 }
+    handle /vm/*           { reverse_proxy backend:8000 }
     handle /apps*           { reverse_proxy backend:8000 }
     handle /capture*        { reverse_proxy backend:8000 }
     handle /drivers*        { reverse_proxy backend:8000 }

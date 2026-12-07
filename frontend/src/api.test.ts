@@ -11,6 +11,15 @@ describe('lireReponse', () => {
     expect(await lireReponse(reponse(200, { id: 3 }), 'x')).toEqual({ id: 3 })
   })
 
+  it("une page HTML en 200 (route non relayée par Caddy) est une erreur, pas un « rien »", async () => {
+    const page = new Response('<!doctype html><html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } })
+    await expect(lireReponse(page, 'Lecture des réglages refusée')).rejects.toThrow(/page au lieu de la réponse de l'API/)
+  })
+
+  it('un 200 sans corps rend null', async () => {
+    expect(await lireReponse(new Response('', { status: 200 }), 'x')).toBeNull()
+  })
+
   it('rend null pour un 204, sans corps à lire', async () => {
     expect(await lireReponse(reponse(204), 'x')).toBeNull()
   })

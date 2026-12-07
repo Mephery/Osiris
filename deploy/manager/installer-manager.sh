@@ -219,6 +219,32 @@ demarrage_reseau() {
     echo "ipxe.efi (iPXE v2.0.0) et wimboot (v2.9.0) en place, empreintes verifiees"
 }
 
+# Les chemins que Caddy relaie a l'API viennent du depot : une version qui ajoute
+# une route doit l'ajouter aussi au Caddyfile du serveur, sinon l'ecran recoit la
+# page du frontend au lieu de l'API, sans aucune erreur (constate le 07/12 :
+# Reglages, « En ce moment » et l'apercu des partitions). On ne remplace QUE les
+# listes « @<nom> path » : adresses, certificats et reseaux du serveur restent.
+caddy_routes() {
+    [ -f /etc/caddy/Caddyfile ] || return 0
+    python3 - "$DEPOT/Caddyfile.example" /etc/caddy/Caddyfile > /etc/caddy/Caddyfile.nouveau <<'PY'
+import re, sys
+modele, actuel = open(sys.argv[1]).read(), open(sys.argv[2]).read()
+motif = r"^(\s*@(backend|machines|pxe)\s+path\s+)(.*)$"
+listes = {}
+for m in re.finditer(motif, modele, re.M):
+    listes.setdefault(m.group(2), m.group(3))
+print(re.sub(motif, lambda m: m.group(1) + listes.get(m.group(2), m.group(3)), actuel, flags=re.M), end="")
+PY
+    if cmp -s /etc/caddy/Caddyfile.nouveau /etc/caddy/Caddyfile; then
+        rm -f /etc/caddy/Caddyfile.nouveau; return 0
+    fi
+    caddy validate --config /etc/caddy/Caddyfile.nouveau --adapter caddyfile >/dev/null 2>&1 \
+        || { caddy validate --config /etc/caddy/Caddyfile.nouveau --adapter caddyfile; rm -f /etc/caddy/Caddyfile.nouveau; return 1; }
+    mv /etc/caddy/Caddyfile.nouveau /etc/caddy/Caddyfile
+    systemctl reload caddy
+    echo "Caddy : chemins relayes a l'API mis a jour"
+}
+
 # Le Caddyfile est derive du modele du depot : on n'y recopie pas la liste des
 # routes, qui ne pourrait que diverger. On n'y change que les adresses, les
 # certificats (internes tant qu'aucun n'est fourni) et les reseaux d'administration.
@@ -598,6 +624,7 @@ sauvegarder() {
         || refus "place insuffisante dans $SAUVEGARDES pour sauvegarder la base ($taille octets) : rien n'a ete modifie"
     sudo -u postgres pg_dump -Fc "$base" > "$dossier/base.dump" || refus "sauvegarde de la base impossible : rien n'a ete modifie"
     cp -p "$DEPOT/backend/.env" "$dossier/env"
+    [ -f /etc/caddy/Caddyfile ] && cp -p /etc/caddy/Caddyfile "$dossier/Caddyfile"
     echo "$version" > "$dossier/version"
     echo "$commit" > "$dossier/commit"
     chmod 600 "$dossier"/*
@@ -609,6 +636,7 @@ appliquer() {
     git_depot -c advice.detachedHead=false checkout --quiet "$1"
     python_et_frontend
     services
+    caddy_routes || rouge "Caddyfile : les chemins de la version $1 ne se valident pas ; ancien Caddyfile garde"
     sauvegarde_quotidienne >/dev/null
 }
 
@@ -643,6 +671,13 @@ restaurer() {
     sudo -u postgres pg_restore --exit-on-error -d "$base" < "$dossier/base.dump"
     python_et_frontend
     services
+    # Le Caddyfile d'avant la mise a jour, a l'identique (sauvegardes anciennes :
+    # les chemins de la version restauree).
+    if [ -f "$dossier/Caddyfile" ]; then
+        cp -p "$dossier/Caddyfile" /etc/caddy/Caddyfile && systemctl reload caddy
+    else
+        caddy_routes || true
+    fi
     controler "$version"
 }
 
