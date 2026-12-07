@@ -29,6 +29,7 @@ import { DriversTab } from './DriversTab'
 import { InfrastructureTab } from './InfrastructureTab'
 import { SitesSection } from './SitesSection'
 import { ReglagesServeur } from './ReglagesServeur'
+import { ecrireAdresse, lireAdresse, type Onglet, type SousOngletAdmin } from './navigation'
 import { SettingsModal } from './SettingsModal'
 import { ProfilesSection } from './ProfilesSection'
 import { OrganisationsSection } from './OrganisationsSection'
@@ -128,10 +129,11 @@ export default function App() {
   const [oneTimePassword, setOneTimePassword] = useState<{ hostname: string; password: string } | null>(null)
 
   // ── Navigation par onglets ─────────────────────────────────────────────────
-  const [activeTab, setActiveTab] = useState<'machines' | 'admin' | 'journal' | 'dashboard' | 'infrastructure'>('machines')
+  // L'onglet ouvert est dans l'adresse : une actualisation y ramène (cf. navigation.ts).
+  const [activeTab, setActiveTab] = useState<Onglet>(() => lireAdresse(window.location.hash).onglet)
 
   // Sous-onglets de la section Administration (une seule section affichée à la fois → page moins longue + chargement paresseux)
-  type AdminSubTab = 'orgs' | 'users' | 'apps' | 'profiles' | 'images' | 'capture' | 'drivers' | 'domains' | 'vpn' | 'reglages'
+  type AdminSubTab = SousOngletAdmin
   // Deux familles (tour UX A3) : ce qui prépare un déploiement, au quotidien,
   // et les clients et accès, réglés une fois. Elles avaient toutes le même
   // poids. Capture et Drivers, ponctuels, sont rangés à côté des images.
@@ -154,7 +156,18 @@ export default function App() {
       { id: 'reglages', label: 'Réglages' },
     ] },
   ]
-  const [adminSubTab, setAdminSubTab] = useState<AdminSubTab>('profiles')
+  const [adminSubTab, setAdminSubTab] = useState<AdminSubTab>(() => lireAdresse(window.location.hash).sousOnglet)
+  // Un lien « #admin/… » ouvert par un technicien : ces onglets lui sont fermés,
+  // il retombe sur Machines plutôt que sur une page vide.
+  if (auth && auth.role !== 'admin' && activeTab !== 'machines' && activeTab !== 'dashboard') {
+    setActiveTab('machines')
+  }
+  useEffect(() => {
+    const voulue = ecrireAdresse(activeTab, adminSubTab)
+    if (window.location.hash !== voulue) {
+      window.history.replaceState(null, '', voulue || window.location.pathname + window.location.search)
+    }
+  }, [activeTab, adminSubTab])
 
   // ── Section admin : gestion des orgs et users ──────────────────────────────
   // Signal de rafraîchissement pour l'onglet Capture (incrémenté quand une capture se termine, cf. WebSocket)
