@@ -9,6 +9,34 @@ l'interface, à côté de l'état de connexion, et dans `/health`.
 
 ---
 
+## 2026.12.5 — 9 décembre 2026
+
+### Envoyer l'ISO de Windows depuis son poste
+
+- **Administration → Images OS → Depuis mon poste → Choisir une ISO…** :
+  l'ISO téléchargée chez Microsoft s'envoie directement à OSIRIS. Jusqu'ici, il
+  fallait une adresse web ou copier le fichier sur le serveur à la main.
+- Le nom, la version et le système sont proposés d'après le nom du fichier.
+- Une barre montre l'avancement et le temps restant ; l'envoi peut être annulé.
+  Fermer l'onglet pendant l'envoi l'interrompt, après confirmation du navigateur.
+- OSIRIS vérifie la place sur le disque **avant** de commencer, et que le fichier
+  est bien une image ISO. Un envoi interrompu ne laisse aucun fichier derrière lui.
+- L'ajout par adresse web reste possible (« Depuis une adresse web »).
+
+### Retouche
+
+- L'icône « Mon compte » (mot de passe, double authentification, clés d'API),
+  en haut à droite, est désormais une roue dentée reconnaissable.
+
+### Après la mise à jour
+
+- **Depuis la 2026.12.3**, lancer une fois le script de la nouvelle version (voir
+  `deploy/manager/README.md`, section « Mettre à jour ») : celui de la
+  2026.12.3 ne recopie pas les nouvelles adresses de l'interface.
+- Sinon, rien à faire.
+
+---
+
 ## 2026.12.4 — 7 décembre 2026
 
 ### Réglages du serveur dans l'interface
