@@ -130,8 +130,8 @@ class Profile(SQLModel, table=True):
     timezone: str = Field(default="Europe/Paris")
     default_user: str  = Field(default="osiris")    # Ubuntu : nom de l'utilisateur local créé
     extra_packages: str = Field(default="")         # Ubuntu : paquets séparés par virgule
-    join_domain: bool  = Field(default=True)        # Windows : joindre l'AD
-    domain: str = Field(default="entreprise.local") # Windows : domaine AD
+    join_domain: bool  = Field(default=False)       # Windows : joindre l'AD (jamais par défaut : sans compte, le déploiement échoue)
+    domain: str = Field(default="")                 # Windows : domaine AD
     domain_join_user: str = Field(default="")       # Compte de jonction AD (ex: svc-joinpc)
     domain_join_password: str = Field(default="")   # Mot de passe chiffré Fernet
     win_image: str = Field(default="")              # Golden image : nom du .wim sur le partage (vide = install.wim auto)

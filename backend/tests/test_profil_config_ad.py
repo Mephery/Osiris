@@ -71,7 +71,11 @@ def test_mot_de_passe_vide_veut_dire_inchange(client, admin_headers, clean_db):
 
 def test_vider_le_compte_efface_aussi_le_mot_de_passe(client, admin_headers, clean_db):
     p = _profil(domain_join_user="svc-join", domain_join_password=encrypt("vrai-mdp"))
-    client.patch(f"/profiles/{p.id}", json={"domain_join_user": ""}, headers=admin_headers)
+    # Vider le compte d'un profil qui joint le domaine le rendrait inutilisable : refusé.
+    r = client.patch(f"/profiles/{p.id}", json={"domain_join_user": ""}, headers=admin_headers)
+    assert r.status_code == 422 and "compte de jonction" in r.json()["detail"]
+    # Avec la jonction décochée, le compte part, et son mot de passe avec lui.
+    client.patch(f"/profiles/{p.id}", json={"domain_join_user": "", "join_domain": False}, headers=admin_headers)
     apres = _relire(p.id)
     assert apres.domain_join_user == "" and apres.domain_join_password == ""
 
@@ -112,7 +116,11 @@ def test_une_fiche_sans_compte_laisse_celui_du_profil(client, admin_headers, cle
 def test_zero_detache_le_profil_de_sa_fiche(client, admin_headers, clean_db):
     dc = _config_ad(domain="client.local", join_user="svc-client", join_password=encrypt("x"))
     p = _profil(domain_config_id=dc.id)
-    client.patch(f"/profiles/{p.id}", json={"domain_config_id": 0}, headers=admin_headers)
+    # Sans la fiche, plus de compte : détacher seul un profil qui joint est refusé…
+    r = client.patch(f"/profiles/{p.id}", json={"domain_config_id": 0}, headers=admin_headers)
+    assert r.status_code == 422 and _relire(p.id).domain_config_id == dc.id
+    # … avec la jonction décochée (ou un compte propre au profil), il se détache.
+    client.patch(f"/profiles/{p.id}", json={"domain_config_id": 0, "join_domain": False}, headers=admin_headers)
     assert _relire(p.id).domain_config_id is None
 
 
@@ -131,3 +139,27 @@ def test_la_lecture_expose_TOUS_les_champs_du_modele(client, admin_headers, clea
     lu = next(x for x in client.get("/profiles", headers=admin_headers).json() if x["id"] == p.id)
     absents = sorted(set(Profile.model_fields) - set(lu))
     assert not absents, f"champs du modèle absents de la lecture d'un profil : {absents}"
+
+
+
+# ── Jonction : jamais cochée d'office, jamais sans de quoi la faire ───────────
+
+def test_un_nouveau_profil_ne_joint_pas_le_domaine_par_defaut(client, admin_headers, clean_db):
+    r = client.post("/profiles", headers=admin_headers, json={"name": "Simple", "os": "windows"})
+    assert r.status_code == 201, r.text
+    p = _relire(r.json()["id"])
+    assert p.join_domain is False and p.domain == ""
+
+
+def test_joindre_le_domaine_sans_compte_est_refuse(client, admin_headers, clean_db):
+    r = client.post("/profiles", headers=admin_headers, json={
+        "name": "Piège", "os": "windows", "join_domain": True, "domain": "entreprise.local"})
+    assert r.status_code == 422
+    assert "compte de jonction" in r.json()["detail"] and "décochez" in r.json()["detail"]
+
+
+def test_une_fiche_domaine_ad_avec_compte_suffit(client, admin_headers, clean_db):
+    dc = _config_ad(domain="client.local", join_user="svc-client", join_password=encrypt("x"))
+    r = client.post("/profiles", headers=admin_headers, json={
+        "name": "Par fiche", "os": "windows", "join_domain": True, "domain_config_id": dc.id})
+    assert r.status_code == 201, r.text

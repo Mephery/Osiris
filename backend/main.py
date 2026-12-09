@@ -530,8 +530,8 @@ class ProfileCreate(SQLModel):
     timezone: str = "Europe/Paris"
     default_user: str = "osiris"
     extra_packages: str = ""
-    join_domain: bool = True
-    domain: str = "entreprise.local"
+    join_domain: bool = False
+    domain: str = ""
     domain_join_user: str = ""
     domain_join_password: str = ""
     win_image: str = ""
@@ -2141,6 +2141,22 @@ def _valider_etiquette_glpi(brut: str) -> str:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+def _verifier_jonction(session: Session, profile: Profile) -> None:
+    """Un profil qui demande la jonction sans de quoi la faire échouait au
+    premier démarrage de chaque PC (case cochée d'office et domaine d'exemple
+    « entreprise.local », constaté à la répétition du 09/12). Refusé ici."""
+    if not profile.join_domain:
+        return
+    # Valeurs EFFECTIVES (fiche Domaine AD comprise), celles que verra la machine.
+    domaine, compte, mot_de_passe = _resolve_domain(profile, session)
+    manque = [nom for nom, v in (("le domaine", domaine), ("le compte de jonction", compte),
+                                 ("le mot de passe de jonction", mot_de_passe)) if not (v or "").strip()]
+    if manque:
+        raise HTTPException(status_code=422, detail=(
+            "Joindre le domaine : il manque " + ", ".join(manque) + ". Renseignez-les, choisissez une fiche "
+            "Domaine AD, ou décochez « Joindre le domaine »."))
+
+
 @app.post("/profiles", status_code=201)
 def create_profile(body: ProfileCreate, current_user: User = Depends(require_admin)):
     if body.os not in ("ubuntu", "windows", "debian"):
@@ -2153,6 +2169,7 @@ def create_profile(body: ProfileCreate, current_user: User = Depends(require_adm
         data["domain_join_password"] = encrypt(data.get("domain_join_password", ""))
         profile = Profile(**data)
         _appliquer_config_ad(session, profile)
+        _verifier_jonction(session, profile)
         session.add(profile)
         _log(session, current_user, "create_profile", details={"name": body.name, "os": body.os})
         session.commit()
@@ -2198,6 +2215,7 @@ def update_profile(profile_id: int, patch: ProfilePatch, current_user: User = De
         for field, value in changes.items():
             setattr(profile, field, value)
         _appliquer_config_ad(session, profile)
+        _verifier_jonction(session, profile)
         session.add(profile)
         _log(session, current_user, "update_profile", details={"id": profile_id, **changes})
         session.commit()

@@ -770,6 +770,15 @@ export default function App() {
 
   // ── Soumission formulaire machine ───────────────────────────────────────────
 
+  // Collecteur Zabbix de la machine : celui de son hyperviseur, sinon celui de son
+  // organisation. Sans collecteur, superviser ne fait rien : la case n'est alors
+  // ni cochée d'office, ni proposée (elle annonçait une surveillance fictive).
+  const collecteurPour = (f: Machine): string => {
+    const hv = hypervisors.find(h => h.id === f.hypervisor_id)
+    const org = orgs.find(o => o.id === f.organization_id)
+    return hv?.zabbix_server || org?.zabbix_server || ''
+  }
+
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setSubmitError(null)
@@ -787,7 +796,7 @@ export default function App() {
             .filter((k) => formData[k] !== formSnapshot[k])
             .map((k) => [k, formData[k]]),
         )
-      : formData
+      : { ...formData, supervised: formData.supervised ?? !!collecteurPour(formData) }
 
     if (isEdit && Object.keys(payload).length === 0) {
       closeModal()
@@ -2070,9 +2079,10 @@ aa:bb:cc:11:22:33,PC-MARTIN,Autre Client,debian,`}</pre>
               )}
               <div className="space-y-1.5 pt-1">
                 <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                  <input type="checkbox" checked={formData.supervised ?? true}
+                  <input type="checkbox" checked={formData.supervised ?? !!collecteurPour(formData)}
+                    disabled={!collecteurPour(formData) && !formData.supervised}
                     onChange={e => setFormData({ ...formData, supervised: e.target.checked })}
-                    className="accent-blue-500" />
+                    className="accent-blue-500 disabled:opacity-40" />
                   Superviser cette machine (agent Zabbix)
                 </label>
                 <p className="text-[10px] text-slate-600 leading-relaxed">

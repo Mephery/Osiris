@@ -520,7 +520,7 @@ export function formatMac(mac: string): string {
   return mac.match(/.{1,2}/g)?.join(':').toUpperCase() ?? mac
 }
 
-export const EMPTY_FORM: Machine = { mac: '', deploy_mac: '', client: '', os: 'windows', hostname: '', ou: '', organization_id: null, profile_id: null, driver_pack_id: null, hw_serial: '', supervised: true }
+export const EMPTY_FORM: Machine = { mac: '', deploy_mac: '', client: '', os: 'windows', hostname: '', ou: '', organization_id: null, profile_id: null, driver_pack_id: null, hw_serial: '' }  // supervised : non choisi = selon qu'un collecteur Zabbix existe (cf. App)
 
 export function authHeader(token: string) {
   return { 'Authorization': `Bearer ${token}` }
