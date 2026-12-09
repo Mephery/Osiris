@@ -46,9 +46,16 @@ sudo /opt/osiris/deploy/manager/installer-manager.sh installer \
   démarrage.
 
 Le mot de passe du compte administrateur initial est dans
-`/root/osiris-mot-de-passe-initial` : le changer à la première connexion, puis
-supprimer ce fichier. Ensuite, téléverser une ISO Windows (onglet Images) : OSIRIS
-en tire WinPE et l'image à déployer, sans l'ADK de Microsoft.
+`/root/osiris-mot-de-passe-initial` : le changer à la première connexion (roue
+dentée en haut à droite, « Mon compte »), puis supprimer ce fichier.
+
+Ensuite, envoyer l'ISO de Windows depuis le poste de l'administrateur :
+**Administration > Images OS > Depuis mon poste > Choisir une ISO…**. Le nom, la
+version et le système se remplissent d'après le nom du fichier. L'ISO est écrite
+dans `/srv/data/isos` ; OSIRIS en tire WinPE et l'image à déployer, sans l'ADK de
+Microsoft. Garder l'onglet ouvert pendant l'envoi : le fermer l'interrompt, et
+rien n'est gardé. Il faut sur le disque environ deux fois la taille de l'ISO
+(l'ISO, puis ce qu'on en extrait) : OSIRIS refuse l'envoi d'avance sinon.
 
 ## Relancer, contrôler
 
@@ -153,8 +160,8 @@ visée :
 
 ```bash
 git -C /opt/osiris fetch --tags
-git -C /opt/osiris show 2026.12.4:deploy/manager/installer-manager.sh > /tmp/maj-osiris.sh
-sudo bash /tmp/maj-osiris.sh mettre-a-jour 2026.12.4
+git -C /opt/osiris show 2026.12.5:deploy/manager/installer-manager.sh > /tmp/maj-osiris.sh
+sudo bash /tmp/maj-osiris.sh mettre-a-jour 2026.12.5
 ```
 
 Les mises à jour suivantes se font avec la commande habituelle.

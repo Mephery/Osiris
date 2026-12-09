@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 import ssl
 import secrets
+import shutil
 import string
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
@@ -27,6 +28,7 @@ from xml.sax.saxutils import escape
 from passlib.hash import sha512_crypt
 from fastapi import HTTPException, FastAPI, Request, Response, Depends, Header, WebSocket, WebSocketDisconnect, BackgroundTasks, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 import jetons
 import licences
 from fastapi.staticfiles import StaticFiles
@@ -2537,6 +2539,110 @@ async def create_image(body: ImageCreate, current_user: User = Depends(require_a
         )
         session.add(image)
         _log(session, current_user, "create_image", details={"name": body.name, "version": body.version})
+        session.commit()
+        session.refresh(image)
+        image_id = image.id
+        result = _image_dict(image)
+    await arq_pool.enqueue_job("download_iso", image_id)
+    return result
+
+
+# ── Envoi d'une ISO depuis le poste de l'administrateur ───────────────────────
+# Le corps de la requête EST le fichier (pas de multipart) : il est écrit sur le
+# disque au fil de l'eau, sans passer par /tmp ni par la mémoire, puis l'image
+# suit le même chemin qu'une ISO téléchargée (file://, worker download_iso).
+ISO_DIR = Path(os.environ.get("OSIRIS_ISO_DIR", "/srv/data/isos"))
+_VERSION_IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+_MARGE_EXTRACTION = 1024 ** 3
+
+
+def _nom_iso_libre(dossier: Path, fichier: str) -> Path:
+    """Nom sûr dans `dossier` : caractères simples, extension .iso, jamais un
+    fichier existant écrasé (suffixe -2, -3…)."""
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(fichier).name).strip("._") or "image"
+    if base.lower().endswith(".iso"):
+        base = base[:-4]
+    cible, n = dossier / f"{base}.iso", 2
+    while cible.exists():
+        cible, n = dossier / f"{base}-{n}.iso", n + 1
+    return cible
+
+
+def _est_une_iso(chemin: Path) -> bool:
+    """Signature ISO 9660 (CD001) ou UDF (BEA01) au secteur 16 : un autre fichier
+    renommé en .iso n'irait pas plus loin que l'extraction, en erreur obscure."""
+    with open(chemin, "rb") as f:
+        f.seek(32769)
+        return f.read(5) in (b"CD001", b"BEA01")
+
+
+def _go(octets: int) -> str:
+    return f"{octets / 1024 ** 3:.1f} Go".replace(".", ",")
+
+
+@app.post("/images/televerser", status_code=201)
+async def televerser_image(request: Request, name: str, version: str, os_name: str = Query(alias="os"),
+                           fichier: str = "", wim_name: str = "",
+                           current_user: User = Depends(require_admin)):
+    if os_name not in ("ubuntu", "windows", "debian"):
+        raise HTTPException(status_code=422, detail="Système invalide : ubuntu, debian ou windows")
+    if not name.strip():
+        raise HTTPException(status_code=422, detail="Donnez un nom à l'image")
+    if not _VERSION_IMAGE.match(version):
+        raise HTTPException(status_code=422, detail="Version : lettres, chiffres, . _ - seulement (ex : 25H2)")
+    if not fichier.lower().endswith(".iso"):
+        raise HTTPException(status_code=422, detail="Seul un fichier .iso peut être envoyé ici")
+    try:
+        taille = int(request.headers.get("content-length", ""))
+    except ValueError:
+        raise HTTPException(status_code=411, detail="Taille du fichier inconnue : envoi refusé")
+    if taille <= 0:
+        raise HTTPException(status_code=422, detail="Fichier vide")
+
+    ISO_DIR.mkdir(parents=True, exist_ok=True)
+    # L'ISO, puis ce qu'on en extrait (image Windows ou copie servie pour Linux) :
+    # le double, plus une marge. Mieux vaut refuser maintenant qu'à 90 %.
+    libre = shutil.disk_usage(ISO_DIR).free
+    besoin = 2 * taille + _MARGE_EXTRACTION
+    if libre < besoin:
+        raise HTTPException(status_code=507, detail=(
+            f"Place insuffisante sur le serveur : {_go(libre)} libres, il en faut {_go(besoin)} "
+            "(l'ISO, puis ce qu'OSIRIS en extrait). Libérez de la place ou agrandissez le disque."))
+
+    cible = _nom_iso_libre(ISO_DIR, fichier)
+    partiel = ISO_DIR / f".{cible.name}.{secrets.token_hex(4)}.partiel"
+    recu, tampon = 0, bytearray()
+    try:
+        with open(partiel, "wb") as out:
+            async for bloc in request.stream():
+                tampon += bloc
+                recu += len(bloc)
+                if recu > taille:
+                    raise HTTPException(status_code=400, detail="Le fichier reçu dépasse la taille annoncée")
+                if len(tampon) >= 8 * 1024 * 1024:
+                    await asyncio.to_thread(out.write, tampon)
+                    tampon = bytearray()
+            if tampon:
+                await asyncio.to_thread(out.write, tampon)
+        if recu != taille:
+            raise HTTPException(status_code=400, detail=(
+                f"Envoi incomplet ({_go(recu)} reçus sur {_go(taille)}) : relancez-le"))
+        if not await asyncio.to_thread(_est_une_iso, partiel):
+            raise HTTPException(status_code=422, detail="Ce fichier n'est pas une image ISO (signature absente)")
+        os.replace(partiel, cible)
+    except ClientDisconnect:
+        # Onglet fermé, réseau coupé : rien n'est gardé, et ce n'est pas une panne.
+        logging.getLogger("osiris.images").info("Envoi d'ISO interrompu par le navigateur après %s octets sur %s (%s)", recu, taille, cible.name)
+        raise HTTPException(status_code=400, detail="Envoi interrompu")
+    finally:
+        partiel.unlink(missing_ok=True)
+
+    with Session(engine) as session:
+        image = OsImage(name=name.strip(), version=version, os=os_name, iso_url=f"file://{cible}",
+                        wim_name=wim_name.strip() if os_name == "windows" else "", nfs_path="")
+        session.add(image)
+        _log(session, current_user, "upload_image",
+             details={"name": image.name, "version": version, "fichier": cible.name, "taille": taille})
         session.commit()
         session.refresh(image)
         image_id = image.id

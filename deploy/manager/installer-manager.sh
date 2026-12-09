@@ -433,7 +433,7 @@ installer() {
     echo "1. Ouvrir https://$ADRESSE_ADMIN (certificat interne de Caddy : l'accepter, ou en installer un)"
     echo "2. Se connecter : $EMAIL_ADMIN / le mot de passe de /root/osiris-mot-de-passe-initial,"
     echo "   le changer aussitot, puis supprimer ce fichier"
-    echo "3. Televerser une ISO Windows (onglet Images) : OSIRIS en tire WinPE et l'image"
+    echo "3. Envoyer une ISO Windows : Administration > Images OS > Depuis mon poste. OSIRIS en tire WinPE et l'image"
     echo "4. Mettre la cle de chiffrement a l'abri : sudo $DEPOT/deploy/manager/installer-manager.sh cle-a-l-abri"
     echo "5. Controle complet : sudo $DEPOT/deploy/manager/installer-manager.sh verifier"
 }
@@ -570,7 +570,7 @@ verifier() {
     else
         grep -q '"db":"ok"' <<<"$sante" && ok "base de donnees joignable" || pb "base de donnees en erreur" "systemctl status postgresql ; verifier DB_* dans backend/.env"
         if grep -q '"winpe":"ok"' <<<"$sante"; then ok "WinPE pret"
-        else pb "WinPE absent ou perime" "televerser une ISO Windows (onglet Images) : OSIRIS en tire WinPE"; fi
+        else pb "WinPE absent ou perime" "envoyer une ISO Windows (Administration > Images OS > Depuis mon poste) : OSIRIS en tire WinPE"; fi
     fi
 
     etape "Ce que voient les PC (http://$pc)"

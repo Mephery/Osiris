@@ -29,6 +29,7 @@ import { DriversTab } from './DriversTab'
 import { InfrastructureTab } from './InfrastructureTab'
 import { SitesSection } from './SitesSection'
 import { ReglagesServeur } from './ReglagesServeur'
+import { AjoutImage } from './AjoutImage'
 import { EtatOsiris } from './EtatOsiris'
 import { gravite, phraseResume, type Resume } from './etatOsiris'
 import { ecrireAdresse, lireAdresse, type Onglet, type SousOngletAdmin } from './navigation'
@@ -212,7 +213,6 @@ export default function App() {
 
   // ── Images OS ──────────────────────────────────────────────────────────────
   const [images, setImages] = useState<OsImage[]>([])
-  const [newImage, setNewImage] = useState({ name: '', version: '', os: 'ubuntu', iso_url: '', wim_name: '' })
 
   // ── Infrastructure (Hyperviseurs) ──────────────────────────────────────────
   // hypervisors reste ici car l'onglet Machines l'utilise aussi (statut/console VM).
@@ -993,18 +993,6 @@ export default function App() {
       .catch((e: Error) => toast.error(e.message))
   }
 
-  const handleCreateImage = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    fetch(`${API_URL}/images`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader(auth!.token) },
-      body: JSON.stringify(newImage),
-    })
-      .then((res) => lireReponse(res, 'Création refusée'))
-      .then(() => { setNewImage({ name: '', version: '', os: 'ubuntu', iso_url: '', wim_name: '' }); fetchImages(auth!.token); toast.success('Image ajoutée — téléchargement en cours') })
-      .catch((err) => toast.error(err.message))
-  }
-
   const handleDeleteImage = (id: number) => {
     fetch(`${API_URL}/images/${id}`, { method: 'DELETE', headers: authHeader(auth!.token) })
       .then(r => lireReponse(r, 'Suppression refusée'))
@@ -1125,7 +1113,7 @@ export default function App() {
               title={theme === 'dark' ? 'Passer en thème clair' : 'Passer en thème sombre'}>
               {theme === 'dark' ? <IcoSun /> : <IcoMoon />}
             </button>
-            <button onClick={() => setShowSettingsModal(true)} className="osiris-action-btn" title="Paramètres du compte"><IcoGear /></button>
+            <button onClick={() => setShowSettingsModal(true)} className="osiris-action-btn" title="Mon compte : mot de passe, double authentification, clés d’API" aria-label="Mon compte"><IcoGear /></button>
             <button onClick={() => setAuth(null)} className="osiris-btn-ghost text-xs">Déconnexion</button>
           </div>
         </div>
@@ -1241,7 +1229,7 @@ export default function App() {
               <h2 className="text-sm font-semibold text-slate-500">Images OS</h2>
 
               <div className="space-y-2">
-                {images.length === 0 && <p className="text-slate-500 text-xs">Aucune image téléchargée</p>}
+                {images.length === 0 && <p className="text-slate-500 text-xs">Aucune image pour l’instant : ajoutez l’ISO de Windows ci-dessous.</p>}
                 {images.map(img => {
                   const s = IMAGE_STATUS[img.status] ?? IMAGE_STATUS.queued
                   const inProgress = ['downloading', 'extracting'].includes(img.status)
@@ -1271,24 +1259,7 @@ export default function App() {
                 })}
               </div>
 
-              <form onSubmit={handleCreateImage} className="space-y-2 pt-2 border-t border-slate-800/50">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <input required placeholder="Nom  (ex : Ubuntu 24.04 LTS)" value={newImage.name} onChange={e => setNewImage({ ...newImage, name: e.target.value })} className="osiris-input text-xs sm:col-span-2" />
-                  <input required placeholder="Version  (ex : 24.04)" value={newImage.version} onChange={e => setNewImage({ ...newImage, version: e.target.value })} className="osiris-input text-xs font-mono" />
-                  <select value={newImage.os} onChange={e => setNewImage({ ...newImage, os: e.target.value })} className="osiris-input text-xs">
-                    <option value="ubuntu">Ubuntu</option>
-                    <option value="debian">Debian</option>
-                    <option value="windows">Windows</option>
-                  </select>
-                </div>
-                {newImage.os === 'windows' && (
-                  <input placeholder="Nom du .wim sur le partage (ex : server2022.wim) — optionnel, vide = install.wim" value={newImage.wim_name} onChange={e => setNewImage({ ...newImage, wim_name: e.target.value })} className="osiris-input text-xs font-mono w-full" />
-                )}
-                <div className="flex gap-2">
-                  <input required placeholder="URL ISO  (https://...)" value={newImage.iso_url} onChange={e => setNewImage({ ...newImage, iso_url: e.target.value })} className="osiris-input text-xs font-mono flex-1 min-w-0" />
-                  <button type="submit" className="osiris-btn text-xs flex-shrink-0">↓ Télécharger</button>
-                </div>
-              </form>
+              <AjoutImage token={auth.token} onAjoute={() => fetchImages(auth.token)} />
             </div>
             )}
 

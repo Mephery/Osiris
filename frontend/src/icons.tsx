@@ -72,7 +72,8 @@ export const IcoCheck     = ({ cls = 'w-3.5 h-3.5' }: IProps) => <S cls={cls} p=
 export const IcoChevDown  = ({ cls = 'w-3 h-3' }: IProps) => <S cls={cls} p="M3 5l5 5 5-5" />
 export const IcoChevUp    = ({ cls = 'w-3 h-3' }: IProps) => <S cls={cls} p="M3 11l5-5 5 5" />
 export const IcoChevRight = ({ cls = 'w-3 h-3' }: IProps) => <S cls={cls} p="M5 3l5 5-5 5" />
-export const IcoGear      = ({ cls = 'w-4 h-4' }: IProps) => <S cls={cls} p="M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0z" />
+// Roue dentée (8 dents) : les deux cercles d'avant ne se lisaient pas comme des réglages.
+export const IcoGear      = ({ cls = 'w-4 h-4' }: IProps) => <S cls={cls} p="M13.27 6.10 L15.02 6.40 L15.02 9.60 L13.27 9.90 L13.07 10.38 L14.10 11.83 L11.83 14.10 L10.38 13.07 L9.90 13.27 L9.60 15.02 L6.40 15.02 L6.10 13.27 L5.62 13.07 L4.17 14.10 L1.90 11.83 L2.93 10.38 L2.73 9.90 L0.98 9.60 L0.98 6.40 L2.73 6.10 L2.93 5.62 L1.90 4.17 L4.17 1.90 L5.62 2.93 L6.10 2.73 L6.40 0.98 L9.60 0.98 L9.90 2.73 L10.38 2.93 L11.83 1.90 L14.10 4.17 L13.07 5.62Z M8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z" />
 export const IcoTerminal  = ({ cls = 'w-3.5 h-3.5' }: IProps) => (
   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"
     strokeLinecap="round" strokeLinejoin="round"
