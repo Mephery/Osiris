@@ -61,6 +61,11 @@ WIMBOOT_SHA256=5f067ccdc4d084d5bf77b6c853bd0f8402dfc2b4cd1b103d358993ae97fae8e3
 CURL_WIN_URL=https://curl.se/windows/dl-8.21.0_2/curl-8.21.0_2-win64-mingw.zip
 CURL_WIN_SHA256=2a3e951f522be7d9a3a964be57e74ee15d19dd970bcc7b7843445089901a3ed4
 CURL_EXE_SHA256=cbaa527ffb5be3da6b810e709b7d14a235bb6838656ca9d124d7e31b5f504246
+# Module Dell (mot de passe BIOS des profils, sur materiel Dell) : le premier
+# demarrage le prend sur OSIRIS. Paquet officiel de la PowerShell Gallery, fige ;
+# son contenu est identique, fichier par fichier, a celui eprouve en production.
+DELLBIOS_URL=https://www.powershellgallery.com/api/v2/package/DellBIOSProvider/2.10.2
+DELLBIOS_SHA256=38468b02a72936c3ece59c7833e10da23f2cc0fab13e1f7f63b7eb1d2947c0e5
 
 rouge() { printf '\033[31m%s\033[0m\n' "$*"; }
 vert()  { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -226,6 +231,29 @@ samba_sessions_mortes() {
     echo "partage : detection des sessions mortes ajoutee a smb.conf"
 }
 
+# Pose static/installers/DellBIOSProvider.zip (le module seul, sans l'emballage
+# NuGet). Rien a faire s'il y est deja. A l'installation et a chaque mise a jour.
+dell_bios_provider() {
+    local cible="$DEPOT/backend/static/installers/DellBIOSProvider.zip" tmp
+    [ -s "$cible" ] && return 0
+    tmp=$(mktemp -d)
+    telecharger_verifie "$DELLBIOS_URL" "$DELLBIOS_SHA256" "$tmp/dbp.nupkg"
+    python3 - "$tmp/dbp.nupkg" "$tmp/DellBIOSProvider.zip" <<'PY'
+import sys, zipfile, urllib.parse
+src, dst = zipfile.ZipFile(sys.argv[1]), zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED)
+for n in src.namelist():
+    nom = urllib.parse.unquote(n)
+    if n.endswith("/") or nom.startswith(("_rels/", "package/", "[Content_Types]")) or nom.endswith(".nuspec"):
+        continue
+    dst.writestr(nom, src.read(n))
+dst.close()
+PY
+    install -d -m 2775 -o osiris -g osiris "$DEPOT/backend/static/installers"
+    install -m 644 -o osiris -g osiris "$tmp/DellBIOSProvider.zip" "$cible"
+    rm -rf "$tmp"
+    echo "DellBIOSProvider (2.10.2) pose pour le mot de passe BIOS des Dell, empreinte verifiee"
+}
+
 # Pose curl.exe sur le partage (rien a faire s'il y est deja, a la bonne empreinte).
 # Appelee a l'installation ET a chaque mise a jour : un serveur installe avant
 # 2026.12.6 ne l'a pas.
@@ -254,8 +282,9 @@ demarrage_reseau() {
     telecharger_verifie "$WIMBOOT_URL" "$WIMBOOT_SHA256" "$tmp/wimboot"
     install -m 644 -o osiris -g osiris "$tmp/wimboot" "$DEPOT/backend/static/wimboot"
     curl_windows
+    dell_bios_provider
     rm -rf "$tmp"
-    echo "ipxe.efi (iPXE v2.0.0), wimboot (v2.9.0) et curl.exe (8.21.0) en place, empreintes verifiees"
+    echo "ipxe.efi (iPXE v2.0.0), wimboot (v2.9.0), curl.exe (8.21.0) et DellBIOSProvider (2.10.2) en place, empreintes verifiees"
 }
 
 # Les chemins que Caddy relaie a l'API viennent du depot : une version qui ajoute
@@ -740,6 +769,7 @@ appliquer() {
     services
     caddy_routes || rouge "Caddyfile : les chemins de la version $1 ne se valident pas ; ancien Caddyfile garde"
     ( samba_sessions_mortes ) || rouge "smb.conf : detection des sessions mortes non ajoutee (voir deploy/manager/README.md)"
+    ( dell_bios_provider ) || rouge "DellBIOSProvider n'a pas pu etre pose : le mot de passe BIOS des Dell ne serait pas applique."
     ( curl_windows ) || rouge "curl.exe n'a pas pu etre pose : les PC seraient « non reconnus » dans WinPE. Relancer « installer »."
     sauvegarde_quotidienne >/dev/null
 }

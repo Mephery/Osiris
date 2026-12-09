@@ -45,7 +45,7 @@ Si cet acces doit etre autorise, ajouter cette plage au Caddyfile." 403
 
 
     # Définition du matcher nommé (Ici, Caddy adore les listes d'espaces !)
-    @backend path /auth/* /machines* /hypervisors* /dashboard* /organizations* /users* /profiles* /images* /audit-logs* /domain-configs* /vpn-tunnels* /sites* /reglages* /etat* /tableau/* /vm/* /apps* /capture* /drivers* /wims* /webhooks* /health* /docs* /openapi.json /ws/*
+    @backend path /auth/* /machines* /hypervisors* /winpe-pilotes* /dashboard* /organizations* /users* /profiles* /images* /audit-logs* /domain-configs* /vpn-tunnels* /sites* /reglages* /etat* /tableau/* /vm/* /apps* /capture* /drivers* /wims* /webhooks* /health* /docs* /openapi.json /ws/*
     
     handle @backend {
         reverse_proxy localhost:8000
@@ -85,7 +85,7 @@ Si cet acces doit etre autorise, ajouter cette plage au Caddyfile." 403
 
 
     # Définition du matcher nommé (Ici, Caddy adore les listes d'espaces !)
-    @backend path /auth/* /machines* /hypervisors* /dashboard* /organizations* /users* /profiles* /images* /audit-logs* /domain-configs* /vpn-tunnels* /sites* /reglages* /etat* /tableau/* /vm/* /apps* /capture* /drivers* /wims* /webhooks* /health* /docs* /openapi.json /ws/*
+    @backend path /auth/* /machines* /hypervisors* /winpe-pilotes* /dashboard* /organizations* /users* /profiles* /images* /audit-logs* /domain-configs* /vpn-tunnels* /sites* /reglages* /etat* /tableau/* /vm/* /apps* /capture* /drivers* /wims* /webhooks* /health* /docs* /openapi.json /ws/*
     
     handle @backend {
         reverse_proxy localhost:8000

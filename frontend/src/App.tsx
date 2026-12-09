@@ -30,6 +30,7 @@ import { InfrastructureTab } from './InfrastructureTab'
 import { SitesSection } from './SitesSection'
 import { ReglagesServeur } from './ReglagesServeur'
 import { AjoutImage } from './AjoutImage'
+import { PilotesWinpe } from './PilotesWinpe'
 import { IndicateurEnvoiIso } from './IndicateurEnvoiIso'
 import { EtatOsiris } from './EtatOsiris'
 import { gravite, phraseResume, type Resume } from './etatOsiris'
@@ -497,7 +498,12 @@ export default function App() {
       .catch(() => {})
   }, [])
 
+  // Les tunnels demandent OpenVPN et des scripts root que l'installation ne pose
+  // pas : sur un serveur sans eux, l'onglet le dit au lieu de laisser échouer.
+  const [vpnDispo, setVpnDispo] = useState<{ installe: boolean; manque: string[] } | null>(null)
   const fetchVpnTunnels = useCallback((token: string, orgId?: number) => {
+    fetch(`${API_URL}/vpn-tunnels/disponibilite`, { headers: authHeader(token) })
+      .then(r => r.ok ? r.json() : null).then(setVpnDispo).catch(() => setVpnDispo(null))
     const url = orgId ? `${API_URL}/vpn-tunnels?org_id=${orgId}` : `${API_URL}/vpn-tunnels`
     fetch(url, { headers: authHeader(token) })
       .then(r => r.ok ? r.json() : [])
@@ -1358,6 +1364,14 @@ export default function App() {
           <div className="osiris-table-wrap p-5 space-y-3">
             <h2 className="text-sm font-semibold text-slate-500">Tunnels VPN clients</h2>
             <p className="text-[10px] text-slate-600">Un tunnel OpenVPN par client, à ouvrir le temps des déploiements : il se connecte avec un compte sur le pare-feu du client, et se referme seul à l'échéance ou quand plus aucune machine de l'organisation ne se déploie. OSIRIS route automatiquement les machines vers le bon domaine AD (DNS split-horizon + route classless).</p>
+            {vpnDispo && !vpnDispo.installe && (
+              <p className="text-xs text-amber-300 border border-amber-700/40 rounded px-3 py-2">
+                Les tunnels VPN ne sont pas installés sur ce serveur (manque : {vpnDispo.manque.join(', ')}).
+                Ils servent à déployer des PC chez un client distant, à travers son pare-feu ; un OSIRIS installé
+                sur le réseau même des PC n'en a pas besoin.
+              </p>
+            )}
+            {(!vpnDispo || vpnDispo.installe || vpnTunnels.length > 0) && (<>
             {vpnTunnels.length > 0 && (
               <div className="space-y-1">
                 {vpnTunnels.map((t) => {
@@ -1465,6 +1479,7 @@ export default function App() {
                   .catch(() => toast.error('Erreur'))
               }} className="osiris-btn text-xs col-span-2 sm:col-span-1">Ajouter</button>
             </div>
+            </>)}
           </div>
         )}
 
@@ -1475,7 +1490,10 @@ export default function App() {
 
         {/* ── Onglet Drivers ───────────────────────────────────────────────── */}
         {activeTab === 'admin' && auth.role === 'admin' && adminSubTab === 'drivers' && (
-          <DriversTab token={auth.token} />
+          <div className="space-y-6">
+            <DriversTab token={auth.token} />
+            <PilotesWinpe token={auth.token} />
+          </div>
         )}
 
         {/* ── Onglet Machines ──────────────────────────────────────────────── */}

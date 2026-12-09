@@ -7,6 +7,7 @@ import urllib.parse
 import uuid as uuid_lib
 import hashlib
 import io
+import zipfile
 import ipaddress
 import json
 import logging
@@ -26,7 +27,7 @@ from typing import Optional
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 from passlib.hash import sha512_crypt
-from fastapi import HTTPException, FastAPI, Request, Response, Depends, Header, WebSocket, WebSocketDisconnect, BackgroundTasks, Query, UploadFile
+from fastapi import HTTPException, FastAPI, Request, Response, Depends, Header, WebSocket, WebSocketDisconnect, BackgroundTasks, Query, UploadFile, Form
 from fastapi.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 import jetons
@@ -1236,6 +1237,103 @@ def _serialize_vpn_tunnel(t: VpnTunnel) -> dict:
         "inactivite_min": int(vpn.delai_inactivite().total_seconds() // 60),
         "durees_heures": list(VPN_DUREES_HEURES),
     }
+
+# ── Pilotes réseau de WinPE (Administration > Drivers) ────────────────────────
+# WinPE ne connaît pas toutes les cartes réseau : sans pilote, le PC s'arrête sur
+# « pas de réseau ». Ceux qu'on ajoute vont dans WINPE_DRIVERS_PATH/net/<nom>/ et
+# wimboot les livre au prochain démarrage PXE (cf. _winpe_driver_initrd_lines).
+# Jusqu'ici, on ne pouvait les y déposer qu'en SSH.
+_EXT_PILOTE_WINPE = (".inf", ".sys", ".cat", ".dll", ".bin")
+_NOM_PILOTE_WINPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _dossier_pilotes_winpe() -> Path:
+    return Path(WINPE_DRIVERS_PATH) / "net"
+
+
+@app.get("/winpe-pilotes")
+def lister_pilotes_winpe(current_user: User = Depends(require_admin)):
+    d = _dossier_pilotes_winpe()
+    if not d.is_dir():
+        return []
+    out = []
+    for p in sorted(x for x in d.iterdir() if x.is_dir()):
+        fichiers = sorted(f.name for f in p.iterdir() if f.is_file())
+        out.append({"nom": p.name, "fichiers": fichiers, "taille": sum((p / f).stat().st_size for f in fichiers)})
+    return out
+
+
+@app.post("/winpe-pilotes", status_code=201)
+async def ajouter_pilote_winpe(fichiers: list[UploadFile], nom: str = Form(""), current_user: User = Depends(require_admin)):
+    """Un .zip (ex. le pilote réseau extrait du site du constructeur) ou les
+    fichiers .inf/.sys/.cat eux-mêmes. Seuls ces types sont gardés, à plat : WinPE
+    les reçoit tous côte à côte dans System32."""
+    contenu: dict[str, bytes] = {}
+    for f in fichiers:
+        brut = await f.read()
+        nom_f = Path(f.filename or "").name
+        if nom_f.lower().endswith(".zip"):
+            try:
+                z = zipfile.ZipFile(io.BytesIO(brut))
+            except zipfile.BadZipFile:
+                raise HTTPException(status_code=422, detail=f"{nom_f} n'est pas une archive .zip lisible")
+            for n in z.namelist():
+                base = Path(n).name
+                if base.lower().endswith(_EXT_PILOTE_WINPE):
+                    contenu[base] = z.read(n)
+            nom = nom or Path(nom_f).stem
+        elif nom_f.lower().endswith(_EXT_PILOTE_WINPE):
+            contenu[nom_f] = brut
+    if not any(n.lower().endswith(".inf") for n in contenu):
+        raise HTTPException(status_code=422, detail=(
+            "Aucun fichier .inf : un pilote réseau pour WinPE, c'est au moins un .inf et son .sys "
+            "(souvent avec un .cat). Envoyez le .zip du pilote, ou ces fichiers."))
+    if not any(n.lower().endswith(".sys") for n in contenu):
+        raise HTTPException(status_code=422, detail="Aucun fichier .sys avec le .inf : le pilote serait inutilisable")
+    nom = re.sub(r"[^A-Za-z0-9._-]+", "_", nom or Path(next(n for n in contenu if n.lower().endswith(".inf"))).stem).strip("._")
+    if not _NOM_PILOTE_WINPE.match(nom or ""):
+        raise HTTPException(status_code=422, detail="Nom de pilote invalide")
+    racine = _dossier_pilotes_winpe()
+    cible = racine / nom
+    if cible.exists():
+        raise HTTPException(status_code=409, detail=f"Un pilote « {nom} » existe déjà : supprimez-le d'abord")
+    # System32 est plat : un fichier homonyme d'un autre pilote serait ignoré en silence.
+    deja = {f.name.lower(): p.name for p in (racine.iterdir() if racine.is_dir() else []) if p.is_dir() for f in p.iterdir()}
+    conflits = sorted(f"{n} (déjà dans « {deja[n.lower()]} »)" for n in contenu if n.lower() in deja)
+    if conflits:
+        raise HTTPException(status_code=409, detail="Fichiers de même nom qu'un pilote déjà présent : " + ", ".join(conflits))
+    cible.mkdir(parents=True)
+    for n, data in contenu.items():
+        (cible / n).write_bytes(data)
+    with Session(engine) as session:
+        _log(session, current_user, "add_winpe_driver", details={"nom": nom, "fichiers": sorted(contenu)})
+        session.commit()
+    return {"nom": nom, "fichiers": sorted(contenu)}
+
+
+@app.delete("/winpe-pilotes/{nom}", status_code=204)
+def supprimer_pilote_winpe(nom: str, current_user: User = Depends(require_admin)):
+    if not _NOM_PILOTE_WINPE.match(nom):
+        raise HTTPException(status_code=404, detail="Pilote introuvable")
+    cible = _dossier_pilotes_winpe() / nom
+    if not cible.is_dir():
+        raise HTTPException(status_code=404, detail="Pilote introuvable")
+    shutil.rmtree(cible)
+    with Session(engine) as session:
+        _log(session, current_user, "delete_winpe_driver", details={"nom": nom})
+        session.commit()
+
+
+@app.get("/vpn-tunnels/disponibilite")
+def vpn_disponibilite(current_user: User = Depends(require_admin)):
+    """Les tunnels demandent OpenVPN et trois scripts root, posés à la main sur le
+    serveur d'origine et par aucune installation : sans eux, l'onglet laissait
+    créer un tunnel qui échouait à l'ouverture."""
+    requis = {"OpenVPN": "/usr/sbin/openvpn", "osiris-vpn-apply.sh": vpn.VPN_APPLY_SCRIPT,
+              "osiris-vpn-disable.sh": vpn.VPN_DISABLE_SCRIPT, "osiris-vpn-session.sh": vpn.VPN_SESSION_SCRIPT}
+    manque = [nom for nom, chemin in requis.items() if not os.path.exists(chemin)]
+    return {"installe": not manque, "manque": manque}
+
 
 @app.get("/vpn-tunnels", dependencies=[Depends(get_current_user)])
 def get_vpn_tunnels(org_id: Optional[int] = None):
