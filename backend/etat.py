@@ -30,6 +30,10 @@ FICHIER_CLE = Path("/etc/osiris/cle-a-l-abri")
 SAUVEGARDES = Path("/srv/backup")
 IPXE = Path("/srv/tftp/ipxe.efi")
 WIMBOOT = Path(__file__).resolve().parent / "static" / "wimboot"
+# WinPE des PC : servi par wimboot, tiré de l'ISO Windows envoyée dans Images OS.
+BOOT_WIM = Path(__file__).resolve().parent / "static" / "winpe" / "sources" / "boot.wim"
+# Copié par WinPE depuis le partage pour demander à OSIRIS quelle machine il est.
+CURL_PARTAGE = Path(os.environ.get("WIN_SHARE_PATH", "/srv/data/windows")) / "curl.exe"
 # Disques à surveiller : un seul point par système de fichiers.
 DISQUES = (("Système", "/"), ("Images et pilotes", "/srv/data"),
            ("Base de données", "/var/lib/postgresql"), ("Sauvegardes", "/srv/backup"))
@@ -124,16 +128,34 @@ def services(base_ok: bool) -> list:
     return res
 
 
-def deploiement(winpe: str, muets: int) -> list:
+def deploiement(winpe: str, muets: int, hyperviseurs: int = 0) -> list:
+    """Les PC démarrent sur boot.wim (wimboot) ; l'ISO WinPE ne sert qu'aux VM.
+    Avant, l'ISO absente s'affichait « les PC ne peuvent pas s'installer » sur un
+    serveur sans hyperviseur dont les PC s'installaient très bien : une alerte
+    rouge permanente, qu'on apprend vite à ignorer."""
     res = []
-    res.append({
-        "ok": point("Déploiement", "WinPE", "ok", "À jour."),
-        "absente": point("Déploiement", "WinPE", "echec", "Aucune ISO WinPE : les PC Windows ne peuvent pas s'installer.",
-                         "Téléverser une ISO Windows (Administration > Images OS) : OSIRIS en tire WinPE."),
-        "perimee": point("Déploiement", "WinPE", "attention",
-                         "L'ISO WinPE est plus ancienne que le boot.wim qu'elle doit contenir : l'ancien WinPE est déployé.",
-                         "Reconstruire l'ISO WinPE."),
-    }.get(winpe, point("Déploiement", "WinPE", "attention", f"État inconnu : {winpe}")))
+    if BOOT_WIM.is_file():
+        res.append(point("Déploiement", "WinPE des PC", "ok", "Prêt."))
+    else:
+        res.append(point("Déploiement", "WinPE des PC", "echec",
+                         "Aucun WinPE : les PC Windows ne peuvent pas s'installer.",
+                         "Envoyer l'ISO de Windows : Administration > Images OS > Depuis mon poste. OSIRIS en tire WinPE."))
+    if CURL_PARTAGE.is_file():
+        res.append(point("Déploiement", "Identification des PC (curl.exe)", "ok", "Présent sur le partage."))
+    else:
+        res.append(point("Déploiement", "Identification des PC (curl.exe)", "echec",
+                         "Absent du partage windows : chaque PC s'arrêterait sur « machine non reconnue ».",
+                         "sudo /opt/osiris/deploy/manager/installer-manager.sh installer (mêmes options qu'à l'installation)"))
+    if hyperviseurs:
+        res.append({
+            "ok": point("Déploiement", "ISO WinPE des VM", "ok", "À jour."),
+            "absente": point("Déploiement", "ISO WinPE des VM", "echec",
+                             "Aucune ISO WinPE : les VM Windows ne peuvent pas démarrer leur installation.",
+                             "Construire l'ISO WinPE (README, section VM Windows)."),
+            "perimee": point("Déploiement", "ISO WinPE des VM", "attention",
+                             "L'ISO WinPE est plus ancienne que le boot.wim qu'elle doit contenir : l'ancien WinPE est déployé sur les VM.",
+                             "Reconstruire l'ISO WinPE."),
+        }.get(winpe, point("Déploiement", "ISO WinPE des VM", "attention", f"État inconnu : {winpe}")))
     res.append(point("Déploiement", "Démarrage réseau (ipxe.efi, wimboot)",
                      "ok" if IPXE.is_file() and WIMBOOT.is_file() else "echec",
                      "" if IPXE.is_file() and WIMBOOT.is_file() else

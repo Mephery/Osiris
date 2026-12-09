@@ -2690,6 +2690,9 @@ def health():
     # pouvoir distinguer les deux.
     return {"status": "ok" if db == "ok" else "degraded", "db": db,
             "version": version_osiris(), "winpe": etat_iso_winpe(),
+            # Ce dont les PC ont besoin (boot.wim), à part de l'ISO des VM : un
+            # serveur sans hyperviseur n'a jamais d'ISO, et ses PC s'installent.
+            "winpe_pc": "ok" if os.path.isfile(WINPE_BOOT_WIM_PATH) else "absent",
             # Meme logique que `winpe`, et volontairement hors de `status` : des
             # VM muettes n'empechent pas le service de fonctionner, elles disent
             # qu'un deploiement a echoue sans le dire. C'est une alerte, pas une
@@ -2702,14 +2705,16 @@ def health():
 # administrateurs, un résumé chiffré pour le voyant de l'en-tête, vu de tous.
 
 def _collecter_etat() -> list:
+    hyperviseurs = 0
     try:
         with Session(engine) as s:
             s.exec(select(User).limit(1))
+            hyperviseurs = s.exec(select(func.count()).select_from(Hypervisor)).one()
         base_ok = True
     except Exception:
         base_ok = False
     return (etat_osiris.services(base_ok)
-            + etat_osiris.deploiement(etat_iso_winpe(), deploiements_muets() if base_ok else 0)
+            + etat_osiris.deploiement(etat_iso_winpe(), deploiements_muets() if base_ok else 0, hyperviseurs)
             + etat_osiris.sauvegarde()
             + etat_osiris.disques()
             + etat_osiris.https(_url_https(), _osiris_ip(), reglages.tester_https)

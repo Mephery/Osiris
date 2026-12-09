@@ -249,3 +249,34 @@ def test_systemctl_appele_par_son_chemin_complet(monkeypatch):
     monkeypatch.setenv("PATH", "/opt/osiris/backend/venv/bin")
     etat._systemctl("show", "caddy.service")
     assert vu[0][0].startswith("/") and vu[0][0].endswith("systemctl")
+
+
+# ── WinPE : les PC (boot.wim) d'un côté, les VM (ISO) de l'autre ─────────────
+
+def _deploiement(tmp_path, monkeypatch, *, boot_wim, curl, winpe="absente", hyperviseurs=0):
+    bw, cu = tmp_path / "boot.wim", tmp_path / "curl.exe"
+    if boot_wim:
+        bw.write_bytes(b"x")
+    if curl:
+        cu.write_bytes(b"x")
+    monkeypatch.setattr(etat, "BOOT_WIM", bw)
+    monkeypatch.setattr(etat, "CURL_PARTAGE", cu)
+    return {p["libelle"]: p for p in etat.deploiement(winpe, 0, hyperviseurs)}
+
+
+def test_sans_hyperviseur_l_iso_des_vm_ne_fait_pas_d_alerte(tmp_path, monkeypatch):
+    points = _deploiement(tmp_path, monkeypatch, boot_wim=True, curl=True, winpe="absente", hyperviseurs=0)
+    assert points["WinPE des PC"]["etat"] == "ok"
+    assert "ISO WinPE des VM" not in points
+
+
+def test_avec_hyperviseur_l_iso_absente_est_signalee(tmp_path, monkeypatch):
+    points = _deploiement(tmp_path, monkeypatch, boot_wim=True, curl=True, winpe="absente", hyperviseurs=2)
+    assert points["ISO WinPE des VM"]["etat"] == "echec"
+
+
+def test_sans_boot_wim_ni_curl_les_pc_ne_s_installent_pas(tmp_path, monkeypatch):
+    points = _deploiement(tmp_path, monkeypatch, boot_wim=False, curl=False)
+    assert points["WinPE des PC"]["etat"] == "echec"
+    assert points["Identification des PC (curl.exe)"]["etat"] == "echec"
+    assert "non reconnue" in points["Identification des PC (curl.exe)"]["detail"]
