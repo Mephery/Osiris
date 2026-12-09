@@ -106,3 +106,99 @@ def test_un_envoi_coupe_ne_laisse_rien(client, admin_headers, depot):
                     headers={**admin_headers, "Content-Length": "40000"})
     assert list(dossier.iterdir()) == []
     assert file.jobs == []
+
+
+def test_supprimer_l_image_supprime_son_iso_mais_rien_d_autre(client, admin_headers, depot, tmp_path):
+    dossier, _ = depot
+    ident = client.post("/images/televerser", params=PARAMS, content=_iso(), headers=admin_headers).json()["id"]
+    ailleurs = tmp_path / "ailleurs.iso"
+    ailleurs.write_bytes(b"x")
+    with Session(engine) as s:
+        s.add(OsImage(name="Main", version="1", os="windows", iso_url=f"file://{ailleurs}"))
+        s.commit()
+        autre = s.exec(select(OsImage).where(OsImage.name == "Main")).one().id
+    assert client.delete(f"/images/{ident}", headers=admin_headers).status_code == 204
+    assert list(dossier.iterdir()) == []
+    assert client.delete(f"/images/{autre}", headers=admin_headers).status_code == 204
+    assert ailleurs.exists()            # hors du dossier des ISO : jamais touché
+
+
+def test_une_iso_partagee_par_deux_images_reste(client, admin_headers, depot):
+    dossier, _ = depot
+    ident = client.post("/images/televerser", params=PARAMS, content=_iso(), headers=admin_headers).json()["id"]
+    with Session(engine) as s:
+        url = s.get(OsImage, ident).iso_url
+        s.add(OsImage(name="Copie", version="2", os="windows", iso_url=url))
+        s.commit()
+    client.delete(f"/images/{ident}", headers=admin_headers)
+    assert len(list(dossier.iterdir())) == 1
+
+
+# ── Envoi par morceaux, reprenable ────────────────────────────────────────────
+
+def _ouvrir(client, headers, contenu, **extra):
+    corps = {"fichier": "Win11.iso", "taille": len(contenu), "modifie_le": 123,
+             "name": "Windows 11", "version": "25H2", "os": "windows", **extra}
+    return client.post("/images/envois", json=corps, headers=headers)
+
+
+def test_envoi_par_morceaux_puis_terminer(client, admin_headers, depot):
+    dossier, file = depot
+    iso = _iso(50_000)
+    e = _ouvrir(client, admin_headers, iso).json()
+    assert e["recu"] == 0
+    for debut in range(0, len(iso), 20_000):
+        r = client.put(f"/images/envois/{e['id']}", params={"debut": debut}, content=iso[debut:debut + 20_000], headers=admin_headers)
+        assert r.status_code == 200 and r.json()["recu"] == min(debut + 20_000, len(iso))
+    r = client.post(f"/images/envois/{e['id']}/terminer", headers=admin_headers)
+    assert r.status_code == 201
+    assert [p.name for p in dossier.iterdir() if p.is_file()] == ["Win11.iso"]
+    assert (dossier / "Win11.iso").read_bytes() == iso
+    assert list((dossier / ".envois").iterdir()) == []
+    assert file.jobs == [("download_iso", r.json()["id"])]
+
+
+def test_rechoisir_le_meme_fichier_reprend_ou_on_en_etait(client, admin_headers, depot):
+    iso = _iso(50_000)
+    e = _ouvrir(client, admin_headers, iso).json()
+    client.put(f"/images/envois/{e['id']}", params={"debut": 0}, content=iso[:30_000], headers=admin_headers)
+    # onglet fermé, puis même fichier rechoisi : même envoi, déjà 30 000 octets
+    e2 = _ouvrir(client, admin_headers, iso).json()
+    assert e2["id"] == e["id"] and e2["recu"] == 30_000
+    assert [x["id"] for x in client.get("/images/envois", headers=admin_headers).json()] == [e["id"]]
+    # un morceau qui ne part pas d'où en est le serveur est refusé, avec la bonne position
+    r = client.put(f"/images/envois/{e['id']}", params={"debut": 0}, content=iso[:10], headers=admin_headers)
+    assert r.status_code == 409 and r.json()["detail"]["recu"] == 30_000
+    client.put(f"/images/envois/{e['id']}", params={"debut": 30_000}, content=iso[30_000:], headers=admin_headers)
+    assert client.post(f"/images/envois/{e['id']}/terminer", headers=admin_headers).status_code == 201
+
+
+def test_terminer_trop_tot_ou_un_faux_fichier_est_refuse(client, admin_headers, depot):
+    dossier, file = depot
+    faux = b"pas une iso" * 5000
+    e = _ouvrir(client, admin_headers, faux).json()
+    client.put(f"/images/envois/{e['id']}", params={"debut": 0}, content=faux[:100], headers=admin_headers)
+    assert client.post(f"/images/envois/{e['id']}/terminer", headers=admin_headers).status_code == 409
+    client.put(f"/images/envois/{e['id']}", params={"debut": 100}, content=faux[100:], headers=admin_headers)
+    assert client.post(f"/images/envois/{e['id']}/terminer", headers=admin_headers).status_code == 422
+    assert [p for p in dossier.iterdir() if p.is_file()] == [] and file.jobs == []
+
+
+def test_un_morceau_au_dela_de_la_taille_est_refuse_sans_rien_garder(client, admin_headers, depot):
+    iso = _iso(50_000)
+    e = _ouvrir(client, admin_headers, iso).json()
+    r = client.put(f"/images/envois/{e['id']}", params={"debut": 0}, content=iso + b"de trop", headers=admin_headers)
+    assert r.status_code == 413
+    assert _ouvrir(client, admin_headers, iso).json()["recu"] == 0
+
+
+def test_abandonner_efface_et_identifiant_piege_refuse(client, admin_headers, depot):
+    dossier, _ = depot
+    e = _ouvrir(client, admin_headers, _iso()).json()
+    assert client.delete(f"/images/envois/{e['id']}", headers=admin_headers).status_code == 204
+    assert list((dossier / ".envois").iterdir()) == []
+    assert client.put("/images/envois/..%2F..%2Fetc", params={"debut": 0}, content=b"x", headers=admin_headers).status_code == 404
+
+
+def test_envois_reserves_aux_administrateurs(client, technician_headers, depot):
+    assert client.get("/images/envois", headers=technician_headers).status_code == 403

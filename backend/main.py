@@ -2651,6 +2651,170 @@ async def televerser_image(request: Request, name: str, version: str, os_name: s
     return result
 
 
+# ── Envoi d'une ISO par morceaux, reprenable ──────────────────────────────────
+# Une connexion faible ne passe pas 7 Go d'un seul tenant. Le navigateur ouvre un
+# envoi (identifiant tiré du nom, de la taille et de la date du fichier : rechoisir
+# le même fichier retrouve le même envoi), pousse des morceaux à la suite, puis le
+# termine. Ce qui est reçu reste sur le disque : une coupure ne coûte que le
+# morceau en cours, même onglet fermé. Rien en base : l'état est dans les fichiers.
+ENVOIS_DIR_NOM = ".envois"
+MORCEAU_MAX = 64 * 1024 * 1024
+ENVOI_ABANDONNE_JOURS = 7
+_ID_ENVOI = re.compile(r"^[0-9a-f]{24}$")
+
+
+def _envois_dir() -> Path:
+    d = ISO_DIR / ENVOIS_DIR_NOM
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _envoi(ident: str) -> tuple[Path, Path, dict]:
+    if not _ID_ENVOI.match(ident):
+        raise HTTPException(status_code=404, detail="Envoi introuvable")
+    meta, data = _envois_dir() / f"{ident}.json", _envois_dir() / f"{ident}.partiel"
+    if not meta.is_file():
+        raise HTTPException(status_code=404, detail="Envoi introuvable : il a été terminé, abandonné ou effacé")
+    if not data.exists():
+        data.touch()
+    return meta, data, json.loads(meta.read_text(encoding="utf-8"))
+
+
+def _decrire_envoi(ident: str, infos: dict, data: Path) -> dict:
+    return {"id": ident, "fichier": infos["fichier"], "taille": infos["taille"],
+            "recu": data.stat().st_size if data.exists() else 0,
+            "name": infos["name"], "version": infos["version"], "os": infos["os"],
+            "wim_name": infos.get("wim_name", ""), "commence_le": infos["commence_le"]}
+
+
+def _purger_envois_abandonnes() -> None:
+    limite = datetime.now().timestamp() - ENVOI_ABANDONNE_JOURS * 86400
+    for meta in _envois_dir().glob("*.json"):
+        data = meta.with_suffix(".partiel")
+        derniere = max(meta.stat().st_mtime, data.stat().st_mtime if data.exists() else 0)
+        if derniere < limite:
+            data.unlink(missing_ok=True)
+            meta.unlink(missing_ok=True)
+
+
+class EnvoiOuverture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fichier: str
+    taille: int
+    modifie_le: int = 0          # date du fichier côté poste (ms) : distingue deux fichiers de même nom
+    name: str
+    version: str
+    os: str
+    wim_name: str = ""
+
+
+@app.get("/images/envois")
+def lister_envois(current_user: User = Depends(require_admin)):
+    """Envois commencés et pas terminés : l'écran propose de les reprendre."""
+    _purger_envois_abandonnes()
+    out = []
+    for meta in sorted(_envois_dir().glob("*.json")):
+        out.append(_decrire_envoi(meta.stem, json.loads(meta.read_text(encoding="utf-8")), meta.with_suffix(".partiel")))
+    return out
+
+
+@app.post("/images/envois")
+def ouvrir_envoi(body: EnvoiOuverture, current_user: User = Depends(require_admin)):
+    if body.os not in ("ubuntu", "windows", "debian"):
+        raise HTTPException(status_code=422, detail="Système invalide : ubuntu, debian ou windows")
+    if not body.name.strip():
+        raise HTTPException(status_code=422, detail="Donnez un nom à l'image")
+    if not _VERSION_IMAGE.match(body.version):
+        raise HTTPException(status_code=422, detail="Version : lettres, chiffres, . _ - seulement (ex : 25H2)")
+    if not body.fichier.lower().endswith(".iso"):
+        raise HTTPException(status_code=422, detail="Seul un fichier .iso peut être envoyé ici")
+    if body.taille <= 0:
+        raise HTTPException(status_code=422, detail="Fichier vide")
+    ident = hashlib.sha256(f"{body.fichier}|{body.taille}|{body.modifie_le}".encode()).hexdigest()[:24]
+    meta, data = _envois_dir() / f"{ident}.json", _envois_dir() / f"{ident}.partiel"
+    deja = data.stat().st_size if data.exists() else 0
+    libre = shutil.disk_usage(ISO_DIR).free
+    besoin = 2 * body.taille + _MARGE_EXTRACTION - deja
+    if libre < besoin:
+        raise HTTPException(status_code=507, detail=(
+            f"Place insuffisante sur le serveur : {_go(libre)} libres, il en faut {_go(besoin)} "
+            "(l'ISO, puis ce qu'OSIRIS en extrait). Libérez de la place ou agrandissez le disque."))
+    infos = body.model_dump()
+    infos["name"] = body.name.strip()
+    infos["commence_le"] = (json.loads(meta.read_text(encoding="utf-8"))["commence_le"] if meta.is_file()
+                            else datetime.now(timezone.utc).isoformat())
+    meta.write_text(json.dumps(infos), encoding="utf-8")
+    data.touch()
+    return _decrire_envoi(ident, infos, data)
+
+
+@app.put("/images/envois/{ident}")
+async def envoyer_morceau(ident: str, debut: int, request: Request, current_user: User = Depends(require_admin)):
+    """Ajoute un morceau à la suite. `debut` doit être ce que le serveur a déjà :
+    sinon 409 avec ce qu'il a, et le navigateur repart de là."""
+    meta, data, infos = _envoi(ident)
+    recu = data.stat().st_size
+    if debut != recu:
+        raise HTTPException(status_code=409, detail={"recu": recu})
+    ecrit = 0
+    try:
+        with open(data, "ab") as out:
+            tampon = bytearray()
+            async for bloc in request.stream():
+                tampon += bloc
+                ecrit += len(bloc)
+                if ecrit > MORCEAU_MAX or recu + ecrit > infos["taille"]:
+                    raise HTTPException(status_code=413, detail="Morceau trop grand ou au-delà de la taille du fichier")
+                if len(tampon) >= 8 * 1024 * 1024:
+                    await asyncio.to_thread(out.write, tampon)
+                    tampon = bytearray()
+            if tampon:
+                await asyncio.to_thread(out.write, tampon)
+    except (ClientDisconnect, HTTPException) as e:
+        # Un morceau à moitié écrit est retiré : la suite repartira d'une frontière nette.
+        with open(data, "ab") as out:
+            out.truncate(recu)
+        if isinstance(e, HTTPException):
+            raise
+        raise HTTPException(status_code=400, detail="Morceau interrompu")
+    os.utime(meta)
+    return {"recu": recu + ecrit}
+
+
+@app.post("/images/envois/{ident}/terminer", status_code=201)
+async def terminer_envoi(ident: str, current_user: User = Depends(require_admin)):
+    meta, data, infos = _envoi(ident)
+    recu = data.stat().st_size
+    if recu != infos["taille"]:
+        raise HTTPException(status_code=409, detail={"recu": recu})
+    if not await asyncio.to_thread(_est_une_iso, data):
+        data.unlink(missing_ok=True)
+        meta.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail="Ce fichier n'est pas une image ISO (signature absente)")
+    cible = _nom_iso_libre(ISO_DIR, infos["fichier"])
+    os.replace(data, cible)
+    meta.unlink(missing_ok=True)
+    with Session(engine) as session:
+        image = OsImage(name=infos["name"], version=infos["version"], os=infos["os"], iso_url=f"file://{cible}",
+                        wim_name=infos.get("wim_name", "").strip() if infos["os"] == "windows" else "", nfs_path="")
+        session.add(image)
+        _log(session, current_user, "upload_image",
+             details={"name": image.name, "version": image.version, "fichier": cible.name, "taille": recu})
+        session.commit()
+        session.refresh(image)
+        image_id = image.id
+        result = _image_dict(image)
+    await arq_pool.enqueue_job("download_iso", image_id)
+    return result
+
+
+@app.delete("/images/envois/{ident}", status_code=204)
+def abandonner_envoi(ident: str, current_user: User = Depends(require_admin)):
+    meta, data, _ = _envoi(ident)
+    data.unlink(missing_ok=True)
+    meta.unlink(missing_ok=True)
+
+
 @app.delete("/images/{image_id}", status_code=204)
 def delete_image(image_id: int, current_user: User = Depends(require_admin)):
     with Session(engine) as session:
@@ -2658,8 +2822,26 @@ def delete_image(image_id: int, current_user: User = Depends(require_admin)):
         if not image:
             raise HTTPException(status_code=404, detail="Image introuvable")
         _log(session, current_user, "delete_image", details={"name": image.name})
+        iso = _iso_a_supprimer(session, image)
         session.delete(image)
         session.commit()
+    # L'ISO envoyée pour cette image partirait sinon nulle part (7 Go chacune).
+    # Seulement dans le dossier des ISO, et si aucune autre image ne s'en sert.
+    if iso is not None:
+        iso.unlink(missing_ok=True)
+
+
+def _iso_a_supprimer(session: Session, image: OsImage) -> Optional[Path]:
+    if not image.iso_url.startswith("file://"):
+        return None
+    chemin = Path(image.iso_url[len("file://"):])
+    try:
+        if chemin.resolve().parent != ISO_DIR.resolve():
+            return None
+    except OSError:
+        return None
+    autres = session.exec(select(OsImage).where(OsImage.iso_url == image.iso_url, OsImage.id != image.id)).first()
+    return None if autres else chemin
 
 
 # ── Health ─────────────────────────────────────────────────────────────────────

@@ -30,6 +30,7 @@ import { InfrastructureTab } from './InfrastructureTab'
 import { SitesSection } from './SitesSection'
 import { ReglagesServeur } from './ReglagesServeur'
 import { AjoutImage } from './AjoutImage'
+import { IndicateurEnvoiIso } from './IndicateurEnvoiIso'
 import { EtatOsiris } from './EtatOsiris'
 import { gravite, phraseResume, type Resume } from './etatOsiris'
 import { ecrireAdresse, lireAdresse, type Onglet, type SousOngletAdmin } from './navigation'
@@ -1089,6 +1090,7 @@ export default function App() {
               <span className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${error ? 'bg-red-500' : 'bg-emerald-500 animate-pulse osiris-live-dot'}`} />
               {error ? 'API hors ligne' : loading ? 'Connexion…' : 'Connecté'}
               {versionOsiris && <span className="text-slate-500" title="Version d'OSIRIS installée (voir NOTES-DE-VERSION.md)">· version {versionOsiris}</span>}
+              <IndicateurEnvoiIso onOuvrir={() => { setActiveTab('admin'); setAdminSubTab('images') }} />
               {resumeEtat && gravite(resumeEtat) !== 'ok' && (
                 auth.role === 'admin'
                   ? <button type="button" onClick={() => { setActiveTab('admin'); setAdminSubTab('etat') }}
