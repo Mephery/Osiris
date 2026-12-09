@@ -9,6 +9,73 @@ l'interface, à côté de l'état de connexion, et dans `/health`.
 
 ---
 
+## 2026.12.6 — 9 décembre 2026
+
+Cette version corrige ce qu'a révélé la première installation complète d'OSIRIS
+sur un serveur neuf, jusqu'au déploiement d'un vrai PC.
+
+### Corrections importantes (serveur installé avec le script)
+
+- **Les PC n'étaient pas reconnus par WinPE** (« machine non reconnue, déploiement
+  annulé ») : l'outil qui permet à WinPE de demander à OSIRIS quelle machine il
+  est (`curl.exe`) n'était posé par rien. L'installation et chaque mise à jour le
+  posent désormais (version officielle, empreinte vérifiée).
+- **Un PC éteint en plein WinPE** (batterie, bouton) ne pouvait plus monter le
+  partage au redémarrage suivant (« échec après 8 tentatives ») : le serveur
+  gardait l'ancienne connexion. Il la ferme maintenant en moins d'une minute.
+- **La mise à jour échouait dès sa première commande** (« Permission denied » sur
+  `git fetch`) : l'installation et la sauvegarde de nuit laissaient des fichiers
+  du dépôt au compte root. Ils ne le font plus, et chaque commande répare.
+
+### Profils et machines : des réglages par défaut qui ne piègent plus
+
+- **Nouveau profil** : « Joindre le domaine » n'est plus cochée d'office, et le
+  domaine n'est plus pré-rempli avec un exemple (« entreprise.local »). Un
+  profil qui demande la jonction sans domaine, compte et mot de passe (ou sans
+  fiche Domaine AD) est refusé à l'enregistrement, avec ce qu'il faut faire.
+- **Nouvelle machine** : « Superviser avec Zabbix » n'est cochée d'office, et
+  proposée, que si un collecteur Zabbix existe pour cette machine.
+
+### Ce qui n'existait que sur le serveur d'origine
+
+- **Pilotes réseau de WinPE** (Administration → Drivers) : si un PC s'arrête
+  dans WinPE sur « pas de réseau », on y envoie le pilote réseau de sa carte
+  (le .zip du constructeur, ou ses fichiers .inf/.sys/.cat). Il sert dès le
+  démarrage suivant. Jusqu'ici, il fallait le déposer sur le serveur en SSH.
+- **Mot de passe BIOS des Dell** : le module Dell dont il a besoin est posé par
+  l'installation et la mise à jour (version officielle, empreinte vérifiée).
+- **Tunnels VPN** : l'onglet dit quand ils ne sont pas installés sur le
+  serveur, au lieu de laisser créer un tunnel qui échouera.
+
+### Envoi de l'ISO pour les connexions lentes
+
+- L'ISO part **en morceaux** : une coupure ne coûte que le morceau en cours,
+  renvoyé tout seul. Si l'onglet est fermé, OSIRIS garde ce qu'il a reçu :
+  rechoisir le même fichier reprend où l'envoi s'était arrêté.
+- **On peut changer d'onglet dans OSIRIS pendant l'envoi** : l'en-tête en montre
+  l'avancement.
+- Un fichier que le navigateur ne peut pas lire (fichier appartenant à un autre
+  utilisateur du poste) est signalé clairement, au lieu d'une « erreur réseau ».
+- **Supprimer une image supprime aussi son ISO** sur le serveur.
+
+### Page État plus juste
+
+- « WinPE » regarde désormais ce dont les PC ont besoin. L'ISO WinPE, qui ne sert
+  qu'aux VM, n'est vérifiée que si des hyperviseurs sont déclarés : un serveur
+  sans hyperviseur n'affiche plus une alerte rouge permanente et fausse.
+- Nouveau contrôle : `curl.exe` présent sur le partage.
+- En thème clair, les messages orange et rouges sont lisibles.
+
+### Après la mise à jour
+
+- **Depuis la 2026.12.5 ou avant** : suivre une fois la procédure de
+  `deploy/manager/README.md`, section « Mettre à jour » (première ligne :
+  rendre le dépôt à son propriétaire).
+- Ouvrir la page État : tout doit être vert, sauf la clé de chiffrement si elle
+  n'a jamais été mise à l'abri.
+
+---
+
 ## 2026.12.5 — 9 décembre 2026
 
 ### Envoyer l'ISO de Windows depuis son poste

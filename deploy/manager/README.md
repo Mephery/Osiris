@@ -57,6 +57,14 @@ Microsoft. Garder l'onglet ouvert pendant l'envoi : le fermer l'interrompt, et
 rien n'est gardé. Il faut sur le disque environ deux fois la taille de l'ISO
 (l'ISO, puis ce qu'on en extrait) : OSIRIS refuse l'envoi d'avance sinon.
 
+### Si un PC reste sur « pas de réseau » dans WinPE
+
+WinPE ne connaît pas toutes les cartes réseau. Télécharger le pilote réseau du
+modèle chez le constructeur (Windows 10/11, 64 bits), l'extraire, puis l'envoyer
+dans **Administration > Drivers > Pilotes réseau de WinPE** (le .zip, ou les
+fichiers .inf, .sys et .cat). Il sert dès le démarrage PXE suivant, pour tous les
+PC ; rien à reconstruire.
+
 ## Relancer, contrôler
 
 Le script peut être relancé, pour changer une option ou réparer. Il **ne
