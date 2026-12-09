@@ -808,7 +808,11 @@ restaurer() {
     # Le Caddyfile d'avant la mise a jour, a l'identique (sauvegardes anciennes :
     # les chemins de la version restauree).
     if [ -f "$dossier/Caddyfile" ]; then
-        cp -p "$dossier/Caddyfile" /etc/caddy/Caddyfile && systemctl reload caddy
+        # Le contenu seulement : la copie de sauvegarde est en 600 root (dossier
+        # protege), et `cp -p` rendait le Caddyfile illisible par Caddy. Le
+        # rechargement echouait, et Caddy ne serait plus reparti au demarrage
+        # suivant (constate au retour arriere de la repetition du 09/12).
+        cat "$dossier/Caddyfile" > /etc/caddy/Caddyfile && chmod 644 /etc/caddy/Caddyfile && systemctl reload caddy
     else
         caddy_routes || true
     fi
