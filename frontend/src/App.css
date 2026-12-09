@@ -662,3 +662,11 @@ body {
 :root[data-theme="light"] .osiris-logo-shine::after {
   background: linear-gradient(100deg, transparent 20%, rgba(15, 23, 42, 0.18) 50%, transparent 80%);
 }
+
+/* Thème clair : les textes d'alerte pensés pour le fond sombre (tons 200-300)
+   devenaient illisibles sur fond blanc (voyant de l'en-tête, envoi d'ISO). */
+:root[data-theme="light"] .text-amber-200,
+:root[data-theme="light"] .text-amber-300 { color: rgb(180, 83, 9); }
+:root[data-theme="light"] .text-red-300   { color: rgb(185, 28, 28); }
+:root[data-theme="light"] .text-emerald-300 { color: rgb(4, 120, 87); }
+:root[data-theme="light"] .text-blue-300  { color: rgb(29, 78, 216); }
