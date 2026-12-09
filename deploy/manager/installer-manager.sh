@@ -54,6 +54,13 @@ IPXE_URL=https://github.com/ipxe/ipxe/releases/download/v2.0.0/ipxeboot.tar.gz
 IPXE_SHA256=01a526d4cc791fc30362259c609d6c506cc64a7bdff51b9a5eb788354e17eee1
 WIMBOOT_URL=https://github.com/ipxe/wimboot/releases/download/v2.9.0/wimboot
 WIMBOOT_SHA256=5f067ccdc4d084d5bf77b6c853bd0f8402dfc2b4cd1b103d358993ae97fae8e3
+# curl pour Windows : WinPE le copie depuis le partage « windows » pour demander a
+# OSIRIS quelle machine il est. Sans lui, chaque PC s'arrete sur « machine non
+# reconnue » (constate a la repetition du 09/12 : il n'etait depose a la main que
+# sur le serveur d'origine). Build officiel de curl.se, figee sur celle eprouvee.
+CURL_WIN_URL=https://curl.se/windows/dl-8.21.0_2/curl-8.21.0_2-win64-mingw.zip
+CURL_WIN_SHA256=2a3e951f522be7d9a3a964be57e74ee15d19dd970bcc7b7843445089901a3ed4
+CURL_EXE_SHA256=cbaa527ffb5be3da6b810e709b7d14a235bb6838656ca9d124d7e31b5f504246
 
 rouge() { printf '\033[31m%s\033[0m\n' "$*"; }
 vert()  { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -209,6 +216,36 @@ telecharger_verifie() {
     mv "$dest.tmp" "$dest"
 }
 
+# Serveur tout-en-un installe avant 2026.12.6 : son smb.conf n'a pas la detection
+# des sessions mortes (voir reseau_installation). On l'ajoute sans toucher au reste.
+samba_sessions_mortes() {
+    [ -f /etc/samba/smb.conf ] && grep -q "^\[windows\]" /etc/samba/smb.conf || return 0
+    grep -q "TCP_KEEPIDLE" /etc/samba/smb.conf && return 0
+    sed -i 's|^\(\s*log file = /var/log/samba/log.%m\)$|\1\n    socket options = TCP_NODELAY SO_KEEPALIVE TCP_KEEPIDLE=30 TCP_KEEPINTVL=10 TCP_KEEPCNT=3\n    deadtime = 15|' /etc/samba/smb.conf
+    systemctl reload smbd 2>/dev/null || true
+    echo "partage : detection des sessions mortes ajoutee a smb.conf"
+}
+
+# Pose curl.exe sur le partage (rien a faire s'il y est deja, a la bonne empreinte).
+# Appelee a l'installation ET a chaque mise a jour : un serveur installe avant
+# 2026.12.6 ne l'a pas.
+curl_windows() {
+    [ "$(sha256sum /srv/data/windows/curl.exe 2>/dev/null | cut -d' ' -f1)" = "$CURL_EXE_SHA256" ] && return 0
+    local tmp; tmp=$(mktemp -d)
+    telecharger_verifie "$CURL_WIN_URL" "$CURL_WIN_SHA256" "$tmp/curl-win.zip"
+    python3 - "$tmp/curl-win.zip" "$tmp/curl.exe" <<'PY'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+nom = next(n for n in z.namelist() if n.endswith("/bin/curl.exe"))
+open(sys.argv[2], "wb").write(z.read(nom))
+PY
+    [ "$(sha256sum "$tmp/curl.exe" | cut -d' ' -f1)" = "$CURL_EXE_SHA256" ] || refus "curl.exe extrait inattendu : fichier refuse"
+    install -d -m 2775 -o osiris -g osiris /srv/data/windows
+    install -m 644 -o osiris -g osiris "$tmp/curl.exe" /srv/data/windows/curl.exe
+    rm -rf "$tmp"
+    echo "curl.exe (8.21.0) pose sur le partage windows, empreinte verifiee"
+}
+
 demarrage_reseau() {
     local tmp; tmp=$(mktemp -d)
     telecharger_verifie "$IPXE_URL" "$IPXE_SHA256" "$tmp/ipxeboot.tar.gz"
@@ -216,8 +253,9 @@ demarrage_reseau() {
     install -m 644 "$tmp/ipxeboot/x86_64/ipxe.efi" /srv/tftp/ipxe.efi
     telecharger_verifie "$WIMBOOT_URL" "$WIMBOOT_SHA256" "$tmp/wimboot"
     install -m 644 -o osiris -g osiris "$tmp/wimboot" "$DEPOT/backend/static/wimboot"
+    curl_windows
     rm -rf "$tmp"
-    echo "ipxe.efi (iPXE v2.0.0) et wimboot (v2.9.0) en place, empreintes verifiees"
+    echo "ipxe.efi (iPXE v2.0.0), wimboot (v2.9.0) et curl.exe (8.21.0) en place, empreintes verifiees"
 }
 
 # Les chemins que Caddy relaie a l'API viennent du depot : une version qui ajoute
@@ -364,6 +402,13 @@ EOF
     disable netbios = yes
     smb ports = 445
     log file = /var/log/samba/log.%m
+    # Un PC qui s'eteint en plein WinPE (batterie, bouton) laisse sa session
+    # ouverte cote serveur. Le WinPE suivant reprend la meme IP et le meme port
+    # source : le serveur le prend pour l'ancienne connexion et le montage echoue
+    # 8 fois (constate a la repetition du 09/12). Sonder une connexion muette
+    # apres 30 s, toutes les 10 s, 3 fois : une session morte tombe en ~1 min.
+    socket options = TCP_NODELAY SO_KEEPALIVE TCP_KEEPIDLE=30 TCP_KEEPINTVL=10 TCP_KEEPCNT=3
+    deadtime = 15
 
 [windows]
     path = /srv/data/windows
@@ -438,6 +483,18 @@ installer() {
     echo "5. Controle complet : sudo $DEPOT/deploy/manager/installer-manager.sh verifier"
 }
 
+# Tout ce qui est dans .git appartient au proprietaire du depot (l'admin qui a
+# fait le git clone). Une commande git lancee en root y laissait des fichiers a
+# root (FETCH_HEAD a l'installation, index a la sauvegarde de nuit, avant
+# 2026.12.6) : le « git fetch » de l'admin, puis la mise a jour, echouaient.
+# Repare au debut de chaque commande qui ecrit dans le depot.
+depot_a_son_proprietaire() {
+    local proprio
+    proprio=$(stat -c %U "$DEPOT/.git" 2>/dev/null) || return 0
+    [ "$proprio" = root ] && return 0
+    find "$DEPOT/.git" ! -user "$proprio" -exec chown "$proprio": {} + 2>/dev/null || true
+}
+
 # Une installation tourne sur une version publiee (etiquette), detachee de toute
 # branche : c'est ce qui permet ensuite « mettre-a-jour » et « revenir ». Juste
 # apres le git clone, le depot est sur la branche principale, qui porte aussi le
@@ -445,12 +502,15 @@ installer() {
 # demandee par --version.
 version_a_installer() {
     local branche cible
-    branche=$(git -C "$DEPOT" symbolic-ref -q --short HEAD || true)
+    depot_a_son_proprietaire
+    branche=$(en_admin git -C "$DEPOT" symbolic-ref -q --short HEAD || true)
     [ -n "$branche" ] || { echo "version $(cat "$DEPOT/VERSION" 2>/dev/null) deja choisie (depot detache)"; return; }
-    git -C "$DEPOT" fetch --quiet --tags origin || true
-    cible=${VERSION_DEMANDEE:-$(git -C "$DEPOT" tag -l '20[0-9][0-9].*' | sort -V | tail -1)}
+    # Sous le compte admin, comme toute ecriture dans .git : un fetch en root
+    # laissait FETCH_HEAD a root, et le « git fetch » suivant de l'admin echouait.
+    en_admin git -C "$DEPOT" fetch --quiet --tags origin || true
+    cible=${VERSION_DEMANDEE:-$(en_admin git -C "$DEPOT" tag -l '20[0-9][0-9].*' | sort -V | tail -1)}
     [ -n "$cible" ] || refus "aucune version publiee trouvee dans le depot (etiquettes 20xx.xx.x)"
-    git -C "$DEPOT" rev-parse -q --verify "refs/tags/$cible" >/dev/null || refus "version $cible introuvable"
+    en_admin git -C "$DEPOT" rev-parse -q --verify "refs/tags/$cible" >/dev/null || refus "version $cible introuvable"
     en_admin git -C "$DEPOT" -c advice.detachedHead=false checkout --quiet "$cible"
     vert "version $cible (etiquette publiee)"
 }
@@ -569,8 +629,10 @@ verifier() {
     if [ -z "$sante" ]; then pb "l'API ne repond pas" "journalctl -u osiris-api -n 50"
     else
         grep -q '"db":"ok"' <<<"$sante" && ok "base de donnees joignable" || pb "base de donnees en erreur" "systemctl status postgresql ; verifier DB_* dans backend/.env"
-        if grep -q '"winpe":"ok"' <<<"$sante"; then ok "WinPE pret"
-        else pb "WinPE absent ou perime" "envoyer une ISO Windows (Administration > Images OS > Depuis mon poste) : OSIRIS en tire WinPE"; fi
+        # winpe_pc (boot.wim) : ce dont les PC ont besoin. L'ISO WinPE (champ
+        # « winpe ») ne sert qu'aux VM : la page Etat en parle s'il y a des hyperviseurs.
+        if grep -q '"winpe_pc":"ok"' <<<"$sante"; then ok "WinPE des PC pret"
+        else pb "WinPE absent : les PC Windows ne peuvent pas s'installer" "envoyer une ISO Windows (Administration > Images OS > Depuis mon poste) : OSIRIS en tire WinPE"; fi
     fi
 
     etape "Ce que voient les PC (http://$pc)"
@@ -580,6 +642,8 @@ verifier() {
         || pb "ipxe.efi absent de /srv/tftp" "relancer l'installation (etape demarrage reseau)"
     [ "$(sha256sum "$DEPOT/backend/static/wimboot" 2>/dev/null | cut -d' ' -f1)" = "$WIMBOOT_SHA256" ] && ok "wimboot verifie" \
         || pb "wimboot absent ou different" "relancer l'installation (etape demarrage reseau)"
+    [ "$(sha256sum /srv/data/windows/curl.exe 2>/dev/null | cut -d' ' -f1)" = "$CURL_EXE_SHA256" ] && ok "curl.exe sur le partage (identification des PC dans WinPE)" \
+        || pb "curl.exe absent ou different sur le partage windows : les PC seraient « non reconnus »" "relancer l'installation (etape demarrage reseau)"
 
     etape "Sauvegarde"
     local derniere age
@@ -675,6 +739,8 @@ appliquer() {
     python_et_frontend
     services
     caddy_routes || rouge "Caddyfile : les chemins de la version $1 ne se valident pas ; ancien Caddyfile garde"
+    ( samba_sessions_mortes ) || rouge "smb.conf : detection des sessions mortes non ajoutee (voir deploy/manager/README.md)"
+    ( curl_windows ) || rouge "curl.exe n'a pas pu etre pose : les PC seraient « non reconnus » dans WinPE. Relancer « installer »."
     sauvegarde_quotidienne >/dev/null
 }
 
@@ -735,6 +801,7 @@ mettre_a_jour() {
     lire_options_maj "$@"
     [ "$(id -u)" = 0 ] || refus "a lancer avec sudo"
     [ -f "$DEPOT/backend/.env" ] || refus "OSIRIS non installe ($DEPOT/backend/.env absent)"
+    depot_a_son_proprietaire
     local actuelle commit dossier
     actuelle=$(version_installee); commit=$(git_depot rev-parse HEAD)
     # Garde-fou : une mise a jour part d'une version publiee, jamais d'un depot de
@@ -796,6 +863,7 @@ mettre_a_jour() {
 revenir() {
     lire_options_maj "$@"
     [ "$(id -u)" = 0 ] || refus "a lancer avec sudo"
+    depot_a_son_proprietaire
     local dossier=${DOSSIER:-$(ls -1dt "$SAUVEGARDES"/*/ 2>/dev/null | head -1)}
     dossier=${dossier%/}
     [ -n "$dossier" ] && [ -f "$dossier/base.dump" ] || refus "aucune sauvegarde de mise a jour dans $SAUVEGARDES"

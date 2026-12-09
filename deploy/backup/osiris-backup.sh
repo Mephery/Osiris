@@ -202,7 +202,10 @@ journal "etat du depot"
 # declare a l'appel plutot que dans la config globale, pour n'ouvrir l'exception
 # que le temps de la sauvegarde. A savoir : `git bundle` ne dit pas la vraie
 # cause, il repond « Need a repository to create a bundle ».
-depot_git() { git -C "$DEPOT" -c safe.directory="$DEPOT" "$@"; }
+# GIT_OPTIONAL_LOCKS=0 : `git status` ne rafraichit pas l'index au passage. Sans
+# lui, la sauvegarde (root) reecrivait .git/index a root, et le git de l'admin
+# echouait ensuite : la mise a jour d'OSIRIS ne pouvait plus changer de version.
+depot_git() { GIT_OPTIONAL_LOCKS=0 git -C "$DEPOT" -c safe.directory="$DEPOT" "$@"; }
 
 # Par defaut on n'embarque que ce qui n'est pas sur origin : quelques centaines
 # de Ko, car le seul contenu irremplacable est celui qui n'existe nulle part

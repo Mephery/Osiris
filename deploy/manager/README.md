@@ -159,10 +159,16 @@ Réglages et État resteraient vides. Celui d'avant la 2026.12.3 ne connaît pas
 visée :
 
 ```bash
+sudo chown -R "$(stat -c %U /opt/osiris/.git)": /opt/osiris/.git
 git -C /opt/osiris fetch --tags
-git -C /opt/osiris show 2026.12.5:deploy/manager/installer-manager.sh > /tmp/maj-osiris.sh
-sudo bash /tmp/maj-osiris.sh mettre-a-jour 2026.12.5
+git -C /opt/osiris show 2026.12.6:deploy/manager/installer-manager.sh > /tmp/maj-osiris.sh
+sudo bash /tmp/maj-osiris.sh mettre-a-jour 2026.12.6
 ```
+
+La première ligne rend au propriétaire du dépôt les fichiers que l'installation
+et la sauvegarde de nuit y laissaient à root avant 2026.12.6 (sans elle, le
+`git fetch` échoue sur « Permission denied »). Le script de 2026.12.6 et des
+suivantes le fait lui-même.
 
 Les mises à jour suivantes se font avec la commande habituelle.
 
