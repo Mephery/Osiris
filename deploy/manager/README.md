@@ -159,6 +159,11 @@ par-dessus laisserait les tables ajoutées par la version plus récente, et la m
 
 Tout est consigné dans `/var/log/osiris-mises-a-jour.log`.
 
+**Retour arrière depuis 2026.12.4 à 2026.12.6** : il finissait sur « Job for
+caddy.service failed » (Caddyfile restauré illisible). Code et base sont bien
+revenus ; réparer avec `sudo chmod 644 /etc/caddy/Caddyfile && sudo systemctl
+reload caddy`. Corrigé en 2026.12.7.
+
 **Serveur en 2026.12.3 ou plus ancien** : la mise à jour tourne avec le script
 de la version *installée*. Celui de la 2026.12.3 ne recopie ni les chemins Caddy
 ni les sauvegardes nocturnes : la mise à jour réussirait, mais les écrans

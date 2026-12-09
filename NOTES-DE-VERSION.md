@@ -9,6 +9,23 @@ l'interface, à côté de l'état de connexion, et dans `/health`.
 
 ---
 
+## 2026.12.7 — 9 décembre 2026
+
+### Correction
+
+- **Revenir à la version d'avant** remettait le fichier de configuration du
+  serveur web illisible pour lui : le retour se terminait en échec, et
+  l'interface ne serait plus revenue au redémarrage suivant du serveur. Le
+  retour arrière recopie désormais ce fichier avec les bons droits.
+
+### Après la mise à jour
+
+- Rien à faire.
+- **Serveur en 2026.12.6 qui est revenu en arrière** avant cette version :
+  `sudo chmod 644 /etc/caddy/Caddyfile && sudo systemctl reload caddy`.
+
+---
+
 ## 2026.12.6 — 9 décembre 2026
 
 Cette version corrige ce qu'a révélé la première installation complète d'OSIRIS
